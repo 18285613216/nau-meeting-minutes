@@ -309,7 +309,7 @@ def run_main_cases(base: str) -> None:
     # C08 导出与页面一致
     status, env = http("GET", base + f"/api/v1/meetings/{mid}/export")
     md = env.get("raw") or (env.get("data") if isinstance(env.get("data"), str) else "")
-    needs = ["摘要", "已确定结论", "待确认问题", "任务", "张伟"]
+    needs = ["摘要", "已确定结论", "待确认议题", "行动项", "张伟"]
     miss = [n for n in needs if n not in md]
     record("C08", "导出·内容与页面一致", f"含 {'/'.join(needs)}", not miss, f"缺 {miss}" if miss else f"{len(md)} 字符，四类齐全且含人工修改")
 

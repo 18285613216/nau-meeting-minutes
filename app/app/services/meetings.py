@@ -674,7 +674,7 @@ def export_markdown(db: Session, meeting_id: int) -> tuple[str, str]:
     if meta:
         lines += ["> " + "　｜　".join(meta), ""]
     lines += ["## 摘要", "", minutes.get("summary") or "（空）", ""]
-    sections = (("conclusions", "已确定结论"), ("questions", "待确认问题"), ("actions", "任务清单"))
+    sections = (("conclusions", "已确定结论"), ("questions", "待确认议题"), ("actions", "行动项清单"))
     for key, title in sections:
         lines += [f"## {title}", ""]
         rows = items.get(key) or []

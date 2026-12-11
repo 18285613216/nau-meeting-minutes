@@ -32,35 +32,45 @@
   <div class="stats" id="stats"></div>
 
   <div class="grid-2">
-    <div>
-      <div class="card summary" id="summaryCard">
-        <div class="row">
-          <div class="muted small">会议摘要</div>
-          <div class="spacer"></div>
+    <div class="main-col">
+      <section class="panel">
+        <div class="panel-head">
+          <h3>会议摘要</h3>
           <button class="btn ghost small" id="btnEditSummary">编辑</button>
         </div>
-        <div id="summary">还没有整理结果。点右上角“重新整理”。</div>
-        <div id="summaryEdit" class="hidden" style="margin-top:8px">
+        <div class="summary-box" id="summary">还没有整理结果。点右上角“重新整理”。</div>
+        <div id="summaryEdit" class="hidden" style="margin-top:10px">
           <textarea id="summaryInput" rows="5" style="width:100%;box-sizing:border-box"></textarea>
           <div class="row" style="margin-top:8px;justify-content:flex-end">
             <button class="btn ghost small" id="btnCancelSummary">取消</button>
             <button class="btn small" id="btnSaveSummary">确定</button>
           </div>
         </div>
-      </div>
+      </section>
 
-      <div class="section">
-        <h3>已确定结论 <span class="n" id="nC"></span><button class="btn ghost small btn-add" data-type="CONCLUSION">+ 添加</button></h3>
-        <div id="conclusions"></div>
-      </div>
-      <div class="section">
-        <h3>待确认问题 <span class="n" id="nQ"></span><button class="btn ghost small btn-add" data-type="QUESTION">+ 添加</button></h3>
-        <div id="questions"></div>
-      </div>
-      <div class="section">
-        <h3>任务清单 <span class="n" id="nA"></span><button class="btn ghost small btn-add" data-type="ACTION">+ 添加</button></h3>
-        <div id="actions"></div>
-      </div>
+      <section class="panel">
+        <div class="panel-head">
+          <h3>已确定结论 <span class="n" id="nC"></span></h3>
+          <button class="btn ghost small btn-add" data-type="CONCLUSION">+ 添加</button>
+        </div>
+        <div id="conclusions" class="panel-body"></div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-head">
+          <h3>待确认议题 <span class="n" id="nQ"></span></h3>
+          <button class="btn ghost small btn-add" data-type="QUESTION">+ 添加</button>
+        </div>
+        <div id="questions" class="panel-body"></div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-head">
+          <h3>行动项清单 <span class="n" id="nA"></span></h3>
+          <button class="btn ghost small btn-add" data-type="ACTION">+ 添加</button>
+        </div>
+        <div id="actions" class="panel-body"></div>
+      </section>
     </div>
 
     <aside class="side">
@@ -119,11 +129,11 @@ async function api(path, opt = {}) {
   return body.data;
 }
 
-const TYPE_LABEL = { CONCLUSION: "结论", QUESTION: "待确认", ACTION: "任务" };
+const TYPE_LABEL = { CONCLUSION: "结论", QUESTION: "待确认议题", ACTION: "行动项" };
 const TRACE_TEXT = { OK: "原文可定位", PARTIAL: "原文部分匹配", UNVERIFIED: "未找到原文，请人工核对", MANUAL: "人工添加" };
 const TRACE_CLS = { OK: "ok", PARTIAL: "warn", UNVERIFIED: "danger" };
 
-function itemHtml(it) {
+function itemHtml(it, seq = 0) {
   const t = it.trace_status || "UNVERIFIED";
   const owner = it.owner_name ? `<span class="chip a">${esc(it.owner_name)}</span>` : `<span class="chip">负责人待确认</span>`;
   const due = it.due_date ? `<span class="chip q">${esc(it.due_date)}</span>` : `<span class="chip">时间待确认</span>`;
@@ -143,7 +153,7 @@ function itemHtml(it) {
       <div class="line1">
         <span class="dot ${TRACE_CLS[t]}"></span>
         <div class="body">
-          <div class="title">${esc(it.title)}</div>
+          <div class="title">${seq ? `<span class="seq">${seq}</span>` : ""}${esc(it.title)}</div>
           <div class="meta">
             <span class="chip">${TYPE_LABEL[it.item_type] || it.item_type}</span>
             ${it.item_type === "ACTION" ? owner + due : ""}
@@ -158,7 +168,7 @@ function itemHtml(it) {
     </div>`;
 }
 
-function editFormHtml(it) {
+function editFormHtml(it, seq = 0) {
   const owner = it.item_type === "ACTION"
     ? `<label class="tiny muted">负责人 <input data-f="owner_name" value="${esc(it.owner_name || "")}" placeholder="留空=待确认" /></label>
        <label class="tiny muted">截止时间 <input data-f="due_date" value="${esc(it.due_date || "")}" placeholder="留空=待确认" /></label>` : "";
@@ -167,6 +177,7 @@ function editFormHtml(it) {
       <div class="line1">
         <span class="dot gray"></span>
         <div class="body">
+          <div class="title" style="margin-bottom:6px">${seq ? `<span class="seq">${seq}</span>` : ""}<span class="muted small">正在编辑</span></div>
           <textarea data-f="title" rows="2" style="width:100%;box-sizing:border-box">${esc(it.title)}</textarea>
           <div class="meta" style="margin-top:6px;display:flex;gap:12px;flex-wrap:wrap">
             <label class="tiny muted">类型
@@ -218,9 +229,9 @@ function render(d) {
   $("#nC").textContent = `${items.conclusions.length} 条`;
   $("#nQ").textContent = `${items.questions.length} 条`;
   $("#nA").textContent = `${items.actions.length} 条`;
-  $("#conclusions").innerHTML = items.conclusions.map(itemHtml).join("") || '<div class="empty">这次没有已确定的结论</div>';
-  $("#questions").innerHTML = items.questions.map(itemHtml).join("") || '<div class="empty">没有待确认事项</div>';
-  $("#actions").innerHTML = items.actions.map(itemHtml).join("") || '<div class="empty">没有提取到任务</div>';
+  $("#conclusions").innerHTML = items.conclusions.map((it, i) => itemHtml(it, i + 1)).join("") || '<div class="empty">这次没有已确定的结论</div>';
+  $("#questions").innerHTML = items.questions.map((it, i) => itemHtml(it, i + 1)).join("") || '<div class="empty">这次没有待确认议题</div>';
+  $("#actions").innerHTML = items.actions.map((it, i) => itemHtml(it, i + 1)).join("") || '<div class="empty">没有提取到行动项</div>';
   setDirty(Boolean(d.minutes?.dirty));
   bindItems();
   $("#fullText").textContent = d.content || "";
@@ -245,11 +256,20 @@ function findItem(itemId) {
   return all.find((x) => String(x.id) === String(itemId));
 }
 
+function seqOf(itemId) {
+  for (const k of ["conclusions", "questions", "actions"]) {
+    const arr = DATA.items?.[k] || [];
+    const i = arr.findIndex((x) => String(x.id) === String(itemId));
+    if (i >= 0) return i + 1;
+  }
+  return 0;
+}
+
 function openEdit(itemId) {
   const it = findItem(itemId);
   if (!it) return;
   const el = document.querySelector(`.item[data-id="${itemId}"]`);
-  el.outerHTML = editFormHtml(it);
+  el.outerHTML = editFormHtml(it, seqOf(itemId));
   bindItems();
 }
 

@@ -176,3 +176,27 @@ mark { background: #fff2a8; padding: 0 1px; border-radius: 3px; }
 .item .conf.mid { background: #fff6e5; color: #9a6100; }
 .item .conf.lo { background: #fdecea; color: #b42318; }
 .item .conf.man { background: #eef0f4; color: #5b6472; }
+
+/* ---------------- v0.7.0：分区外框 + 条目编号 */
+.main-col { display: flex; flex-direction: column; gap: 14px; }
+.panel {
+  background: var(--panel); border: 1px solid var(--line);
+  border-radius: var(--radius); padding: 14px 16px;
+}
+.panel-head { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+.panel-head h3 { font-size: 15px; margin: 0; display: flex; align-items: center; gap: 8px; }
+.panel-head h3 .n { font-weight: 400; color: var(--muted); font-size: 13px; }
+.panel-head .btn { margin-left: auto; }
+.summary-box {
+  /* 摘要文本框本身保持原样（白底、圆角、行高），只是标题挪到了框外 */
+  border: 1px solid var(--line); border-radius: 10px; background: #fbfbfd;
+  padding: 12px 14px; line-height: 1.85;
+}
+.panel-body { display: flex; flex-direction: column; gap: 8px; }
+.panel-body .item { margin-bottom: 0; }
+.item .title .seq {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 20px; height: 20px; margin-right: 7px; border-radius: 6px;
+  background: #eef2f8; color: #39445a; font-size: 12px; font-weight: 600;
+  vertical-align: 1px;
+}
