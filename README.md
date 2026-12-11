@@ -277,6 +277,14 @@ http://127.0.0.1:8000/detail.html?id=1   # 整理结果 + 原文回跳
 
 实测：13.5 秒中文录音，CPU 转写 **2.9 秒**（small, int8）。截图 `evidence/v110_index_voice.png`、`v110_detail_voice.png`。
 
+## v1.0.0 可运行交付包（一键启动 + Key 配置 + 打包自检）
+
+- `start.bat`：找 Python 3.12 → 建 venv → 装依赖（失败切清华源）→ 建 `.env` → 问 Key（可跳过）→ 起服务 → 开浏览器
+- `scripts/set_key.bat` / `scripts/setup_env.py`：事后换 Key，`--show` 只显示脱敏形式
+- `scripts/package_release.py`：打 zip 并自检，发现 `.env` / `*Key*` / `sk-` 长串直接拒绝出包
+- 全新解压副本实测：venv 重建 + 依赖安装 + `pytest 60 passed` + 服务可用
+- 样例全部虚构，`samples/README.md` 写明来源与复核命令
+
 ## v0.9.0 T1 验收 10 例（自建用例 + 可复跑脚本）
 
 官方没公布测试用例，所以按"开发期没用过的材料"自己出题：4 份新逐字稿
@@ -286,14 +294,6 @@ http://127.0.0.1:8000/detail.html?id=1   # 整理结果 + 原文回跳
 - 断言脚本 `scripts/run_t1_acceptance.py`，记分板 `evidence/t1_scoreboard.md`，说明 `docs/08_T1验收10用例.md`
 - 结果 **10/10**（DeepSeek 真实模型、提示词 v3）
 - 顺手修了两个真 bug：行动项日期拿"今天"当基准导致偏一年；同一件事被拆成多条（加 0.88 阈值轻量去重）
-
-## v1.0.0 可运行交付包（一键启动 + Key 配置 + 打包自检）
-
-- `start.bat`：找 Python 3.12 → 建 venv → 装依赖（失败切清华源）→ 建 `.env` → 问 Key（可跳过）→ 起服务 → 开浏览器
-- `scripts/set_key.bat` / `scripts/setup_env.py`：事后换 Key，`--show` 只显示脱敏形式
-- `scripts/package_release.py`：打 zip 并自检，发现 `.env` / `*Key*` / `sk-` 长串直接拒绝出包
-- 全新解压副本实测：venv 重建 + 依赖安装 + `pytest 60 passed` + 服务可用
-- 样例全部虚构，`samples/README.md` 写明来源与复核命令
 
 ## v0.8.6 修两个点不动的按钮
 
