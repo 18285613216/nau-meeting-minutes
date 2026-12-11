@@ -388,6 +388,7 @@ def run_main_cases(base: str) -> None:
         status == 200
         and added.get("origin") == "MANUAL"
         and added.get("trace_status") == "MANUAL"
+        and float(added.get("confidence") or 0) == 1.0
         and in_list
         and d_add["minutes"].get("dirty") is True
     )
@@ -405,7 +406,7 @@ def run_main_cases(base: str) -> None:
         "人工增删条目·二次确认后删除",
         "新增后标 MANUAL 且出现在列表、纪要变未保存；删除后从列表消失并留审计",
         ok_add and status_del == 200 and gone and del_audit >= 1,
-        f"新增 origin={added.get('origin')} 在列表={in_list} 删除={status_del} 已消失={gone} 删除审计={del_audit}",
+        f"新增 origin={added.get('origin')} 置信度={added.get('confidence')} 在列表={in_list} 删除={status_del} 已消失={gone} 删除审计={del_audit}",
     )
 
 

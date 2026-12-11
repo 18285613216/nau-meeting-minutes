@@ -117,7 +117,7 @@ class LiveProvider(BaseProvider):
                     "due_date": raw_item.get("due_date") or None,
                     "due_date_status": ("CONFIRMED" if raw_item.get("due_date") else None),
                     "quote": quote,
-                    "confidence": float(raw_item.get("confidence") or 0.8),
+                    "confidence": max(0.0, min(1.0, float(raw_item.get("confidence") or 0.8))),
                     "rationale": "模型依据原文提取",
                 }
             )

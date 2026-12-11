@@ -197,7 +197,7 @@ def analyze_meeting(db: Session, meeting_id: int, force: bool = False) -> dict:
                 quote_char_start=loc["char_start"],
                 quote_char_end=loc["char_end"],
                 trace_status=trace_status,
-                confidence=float(it.get("confidence") or 0.0),
+                confidence=_conf(it.get("confidence")),
                 origin="AI",
                 sort_no=idx,
                 status="CONFIRMED",
@@ -229,6 +229,14 @@ def analyze_meeting(db: Session, meeting_id: int, force: bool = False) -> dict:
 
 
 # ---------------------------------------------------------------- 读取
+def _conf(value) -> float:
+    """置信度统一收口到 0~1：模型偶尔给 85、-1、null，前端会显示成怪数字。"""
+    try:
+        return max(0.0, min(1.0, float(value)))
+    except (TypeError, ValueError):
+        return 0.0
+
+
 def _item_dict(item: MinutesItem) -> dict:
     return {
         "id": item.id,

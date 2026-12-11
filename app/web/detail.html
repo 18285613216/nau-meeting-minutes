@@ -128,6 +128,15 @@ function itemHtml(it) {
   const owner = it.owner_name ? `<span class="chip a">${esc(it.owner_name)}</span>` : `<span class="chip">负责人待确认</span>`;
   const due = it.due_date ? `<span class="chip q">${esc(it.due_date)}</span>` : `<span class="chip">时间待确认</span>`;
   const traceBadge = t === "OK" ? "" : `<span class="badge ${TRACE_CLS[t] || "gray"}">${TRACE_TEXT[t]}</span>`;
+  // v0.6.0 置信度：放在每张卡片右下角。人工条目没有模型置信度，单独标"人工添加"
+  const conf = Number(it.confidence || 0);
+  const confCls = t === "MANUAL" ? "man" : conf >= 0.85 ? "hi" : conf >= 0.6 ? "mid" : "lo";
+  const confText = t === "MANUAL" ? "人工添加" : (conf > 0 ? `置信度 ${Math.round(conf * 100)}%` : "置信度 —");
+  const confTip = t === "MANUAL"
+    ? "这条是你手动加的，没有模型置信度"
+    : conf >= 0.85 ? "模型对这条比较有把握，仍建议核对原文"
+    : conf >= 0.6 ? "模型把握一般，建议看一眼原文再采信"
+    : "模型把握较低，务必核对原文";
   const editedBadge = it.edited && t !== "MANUAL" ? '<span class="badge gray">已人工修改</span>' : "";
   return `
     <div class="item" data-id="${it.id}">
@@ -145,6 +154,7 @@ function itemHtml(it) {
           ${it.quote ? `<div class="q">“${esc(it.quote)}”</div>` : ""}
         </div>
       </div>
+      <span class="conf ${confCls}" title="${esc(confTip)}">${confText}</span>
     </div>`;
 }
 
