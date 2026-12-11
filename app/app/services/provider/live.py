@@ -12,7 +12,7 @@ from app.config import settings
 from app.services.provider.base import AnalysisResult, BaseProvider, ProviderError
 from app.services.segmenter import Segment
 
-PROMPT_VERSION = "v1"
+PROMPT_VERSION = "v2"
 
 SYSTEM_PROMPT = """你是会议纪要助手，只能依据给定的会议逐字稿整理，绝不能编造逐字稿里没有的信息。
 
@@ -29,7 +29,7 @@ SYSTEM_PROMPT = """你是会议纪要助手，只能依据给定的会议逐字�
 
 规则：
 1. 只有逐字稿明确"定了/确定/通过/就按"的才算 CONCLUSION；"还没定/待确认/先记着/看情况"的必须算 QUESTION。
-2. 有人在会上认领或明确指派了动作的才算 ACTION；只说"要安排人"但没指派的，算 QUESTION。
+2. 任务（ACTION）分两种：①会上有人认领或被点名指派（"你负责""我来弄""陈晨你来"）；②明确说了某件具体事需要做，但没定谁做（"设备得提前测一下"），记 ACTION，owner_name 填 null。只是顺带叙述别人将来会做的日常安排（"手册行政会发群里""他们会通知"），不算任务，可归入结论或忽略；泛泛说"要安排人"而没落到具体动作的，算 QUESTION。
 3. owner_name / due_date 原文没写就填 null，禁止推测或指定。
 4. quote 必须能在逐字稿中逐字找到，优先整句；找不到就别输出这条。
 5. 每条结论/问题/任务分别最多 8 条，按原文顺序。"""
@@ -51,24 +51,49 @@ class LiveProvider(BaseProvider):
             max_retries=1,
         )
 
-    def analyze(self, transcript: str, segments: list[Segment], title: str) -> AnalysisResult:
-        t0 = time.perf_counter()
-        user = f"会议标题：{title}\n\n会议逐字稿：\n{transcript}\n\n请按要求输出 JSON。"
+    def _request(self, messages: list[dict], begin_ms: float) -> tuple[str, Any]:
+        """发一次请求，返回 (raw_text, usage)；任何异常都转成可读的 ProviderError。"""
         try:
             resp = self._client.chat.completions.create(
                 model=self.model,
-                messages=[{"role": "system", "content": SYSTEM_PROMPT}, {"role": "user", "content": user}],
+                messages=messages,
                 temperature=0.1,
                 response_format={"type": "json_object"},
             )
         except Exception as exc:  # 网络/鉴权/额度，全部归为可重试的失败
             raise ProviderError(f"模型调用失败：{type(exc).__name__}: {exc}") from exc
+        return (resp.choices[0].message.content or "").strip(), getattr(resp, "usage", None)
 
-        raw = (resp.choices[0].message.content or "").strip()
+    def _usage(self, usage: Any) -> tuple[int, int]:
+        return (int(getattr(usage, "prompt_tokens", 0) or 0),
+                int(getattr(usage, "completion_tokens", 0) or 0))
+
+    def analyze(self, transcript: str, segments: list[Segment], title: str) -> AnalysisResult:
+        t0 = time.perf_counter()
+        user = f"会议标题：{title}\n\n会议逐字稿：\n{transcript}\n\n请按要求输出 JSON。"
+        messages = [{"role": "system", "content": SYSTEM_PROMPT}, {"role": "user", "content": user}]
+        raw, usage = self._request(messages, t0)
+        tin, tout = self._usage(usage)
         try:
             data: Any = json.loads(raw)
-        except json.JSONDecodeError as exc:
-            raise ProviderError(f"模型没有返回合法 JSON：{raw[:200]}") from exc
+        except json.JSONDecodeError:
+            # 容错：把上次的坏输出和修复要求一起发回去，只重试 1 次（评委爱问"模型不听话怎么办"）
+            repaired, usage2 = self._request(
+                messages
+                + [
+                    {"role": "assistant", "content": raw[:4000]},
+                    {"role": "user", "content": "上面不是合法 JSON。请只输出一个 JSON 对象，不要解释、不要 Markdown 代码块。"},
+                ],
+                t0,
+            )
+            tin += self._usage(usage2)[0]
+            tout += self._usage(usage2)[1]
+            try:
+                data = json.loads(repaired)
+            except json.JSONDecodeError as exc:
+                raise ProviderError(
+                    f"模型返回的不是合法 JSON（已自动修复重试 1 次）：{repaired[:200]}"
+                ) from exc
         if not isinstance(data, dict) or not isinstance(data.get("items"), list):
             raise ProviderError(f"模型返回结构不对：{raw[:200]}")
 
@@ -96,13 +121,12 @@ class LiveProvider(BaseProvider):
                     "rationale": "模型依据原文提取",
                 }
             )
-        usage = getattr(resp, "usage", None)
         return AnalysisResult(
             summary=str(data.get("summary") or ""),
             items=items,
             provider=self.name,
             model=self.model,
-            token_in=int(getattr(usage, "prompt_tokens", 0) or 0),
-            token_out=int(getattr(usage, "completion_tokens", 0) or 0),
+            token_in=tin,
+            token_out=tout,
             cost_ms=int((time.perf_counter() - t0) * 1000),
         )

@@ -14,3 +14,9 @@ __pycache__/
 # 只读参考资料与临时文件
 reference/
 .evidence_tmp/
+
+# 密钥：任何叫"Key"的 txt 都不许进提交（防止手滑粘贴）
+*Key*.txt
+*key*.txt
+acceptance_*.db
+c11probe.db

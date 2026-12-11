@@ -8,6 +8,7 @@ from pathlib import Path
 TEST_DB = Path(__file__).resolve().parent.parent / "data" / "test_camp.db"
 os.environ["DATABASE_URL"] = f"sqlite:///{TEST_DB.as_posix()}"
 os.environ.setdefault("ASR_MODE", "none")   # 测试不加载语音模型
+os.environ["CAMP_NO_DOTENV"] = "1"          # 不读 app/.env，避免真 Key 把测试变成真调用
 os.environ.pop("LLM_API_KEY", None)         # 强制走 mock
 os.environ.pop("LLM_BASE_URL", None)
 os.environ.pop("LLM_MODEL", None)

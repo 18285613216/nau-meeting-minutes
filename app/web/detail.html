@@ -178,6 +178,11 @@ function render(d) {
   st.className = "badge " + (a.status === "DONE" ? "ok" : a.status === "FAILED" ? "danger" : "gray");
   st.textContent = a.status === "DONE" ? "已整理" : a.status === "FAILED" ? "整理失败" : "未整理";
 
+  // 上次整理失败：把原因摆出来，用户知道该重试还是该换 Key，而不是只看到一个红标
+  if (a.status === "FAILED" && a.error_message) {
+    $("#stats").innerHTML = `<div class="stat" style="grid-column:1/-1;color:#b42318">
+      ⚠ 上次整理失败：${esc((a.error_message || "").slice(0, 160))}　逐字稿和分句都还在，点右上角“重新整理”可以重试。</div>`;
+  }
   $("#stats").innerHTML = a.status === "DONE" ? `
     <div class="stat"><b>${a.trace_ok ?? 0}</b> 条原文可定位</div>
     <div class="stat"><b>${a.trace_partial ?? 0}</b> 条部分匹配</div>

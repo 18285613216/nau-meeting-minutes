@@ -7,6 +7,8 @@
 """
 from __future__ import annotations
 
+import re
+
 from datetime import datetime, timezone
 
 from sqlalchemy import func, select
@@ -44,7 +46,8 @@ def create_meeting(
     project_id: int | None = None,
 ) -> Meeting:
     content = (content or "").strip()
-    if not content:
+    # 只有空白/标点（比如"。。。"、"---"）同样算没内容，避免把垃圾输入送进模型
+    if not content or not re.search(r"[0-9A-Za-z\u4e00-\u9fff]", content):
         raise ApiError("EMPTY_CONTENT", "会议内容为空：请粘贴逐字稿，或先在“录音转写”里上传音频", 400)
     if len(content) > 200_000:
         raise ApiError("CONTENT_TOO_LONG", f"逐字稿太长（{len(content)} 字），请拆成多场会议再整理", 400)
@@ -281,6 +284,7 @@ def _build_result(db: Session, meeting: Meeting, analysis: MeetingAnalysis) -> d
             "trace_unverified": analysis.trace_unverified,
             "created_at": analysis.created_at.isoformat() if analysis.created_at else None,
             "is_mock": analysis.provider == "mock",
+            "error_message": analysis.error_message or "",
         },
         "minutes": {
             "id": minutes.id if minutes else None,
@@ -336,6 +340,29 @@ def get_detail(db: Session, meeting_id: int) -> dict:
     if analysis:
         base.update(_build_result(db, meeting, analysis))
     else:
+        last_failed = db.scalar(
+            select(MeetingAnalysis)
+            .where(MeetingAnalysis.meeting_id == meeting_id, MeetingAnalysis.status == "FAILED")
+            .order_by(MeetingAnalysis.id.desc())
+        )
+        if last_failed:
+            base["analysis"] = {
+                "id": last_failed.id,
+                "status": "FAILED",
+                "provider": last_failed.provider,
+                "model": last_failed.model,
+                "created_at": last_failed.created_at.isoformat() if last_failed.created_at else None,
+                "error_message": last_failed.error_message or "",
+                "is_mock": last_failed.provider == "mock",
+            }
+            base.update(
+                {
+                    "minutes": {"id": None, "summary": "", "revision_no": 0, "model": "", "dirty": False},
+                    "items": {"conclusions": [], "questions": [], "actions": []},
+                    "items_flat": [],
+                }
+            )
+            return base
         base.update(
             {
                 "analysis": {"id": None, "status": "NONE", "is_mock": not settings.llm_ready},

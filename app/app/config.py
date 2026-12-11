@@ -16,7 +16,12 @@ DATA_DIR = ROOT_DIR / "data"
 
 
 def _load_dotenv() -> None:
-    """把 .env 里的 KEY=VALUE 塞进 os.environ（不覆盖已存在的真实环境变量）。"""
+    """把 .env 里的 KEY=VALUE 塞进 os.environ（不覆盖已存在的真实环境变量）。
+
+    CAMP_NO_DOTENV=1 时不读 .env —— 测试要用 mock，不能被本机真实 Key 悄悄换掉 provider。
+    """
+    if os.environ.get("CAMP_NO_DOTENV") == "1":
+        return
     for candidate in (ROOT_DIR / ".env", APP_DIR / ".env"):
         if not candidate.is_file():
             continue
@@ -41,7 +46,7 @@ def _env(name: str, default: str = "") -> str:
 @dataclass(frozen=True)
 class Settings:
     app_name: str = "会议纪要助手"
-    version: str = "0.3.1"
+    version: str = "0.4.0"
     host: str = _env("HOST", "127.0.0.1")
     port: int = int(_env("PORT", "8000") or 8000)
     db_url: str = _env("DATABASE_URL", f"sqlite:///{DATA_DIR / 'camp.db'}")
