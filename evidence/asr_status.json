@@ -1,0 +1,2 @@
+# HTTP 200
+{"code":0,"message":"ok","data":{"model":"small","device":"cpu","compute_type":"int8","loaded":true,"error":null},"trace_id":"172ecc5709b94095"}

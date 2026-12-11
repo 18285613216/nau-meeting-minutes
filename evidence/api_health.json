@@ -1,0 +1,2 @@
+# HTTP 200
+{"code":0,"message":"ok","data":{"app_name":"会议纪要助手","version":"0.1.0","llm_mode":"mock","llm_model":"(mock)","asr_mode":"local","db":"sqlite","asr_ready":true,"asr_detail":"ASR 就绪（small, int8, 预热 1.9s）","uptime_s":147.5},"trace_id":"7883f8a7f2f24dd7"}

@@ -1,0 +1,16 @@
+# 虚拟环境与密钥
+.venv/
+.env
+
+# 运行产物
+data/
+*.db
+*.db-shm
+*.db-wal
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# 只读参考资料与临时文件
+reference/
+.evidence_tmp/

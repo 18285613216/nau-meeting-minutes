@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>会议纪要助手</title>
+<style>
+  :root { --fg:#1b2430; --muted:#6b7785; --line:#e3e7ec; --brand:#2f6feb; --bg:#f7f8fa; --ok:#1f9d55; --warn:#c2410c; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:15px/1.7 -apple-system,"Segoe UI","Microsoft YaHei",sans-serif; color:var(--fg); background:var(--bg); }
+  header { background:#fff; border-bottom:1px solid var(--line); padding:18px 28px; display:flex; align-items:baseline; gap:12px; }
+  header h1 { font-size:18px; margin:0; }
+  header .sub { color:var(--muted); font-size:13px; }
+  main { max-width:920px; margin:28px auto; padding:0 20px; display:grid; gap:16px; }
+  .card { background:#fff; border:1px solid var(--line); border-radius:10px; padding:18px 20px; }
+  .card h2 { font-size:14px; margin:0 0 10px; color:var(--muted); font-weight:600; letter-spacing:.02em; }
+  .row { display:flex; gap:10px; flex-wrap:wrap; align-items:center; }
+  button { border:1px solid var(--brand); background:var(--brand); color:#fff; padding:8px 16px; border-radius:8px; cursor:pointer; font-size:14px; }
+  button.ghost { background:#fff; color:var(--brand); }
+  button:disabled { opacity:.55; cursor:not-allowed; }
+  code, .mono { font-family:ui-monospace,Consolas,monospace; font-size:13px; }
+  pre { background:#0f172a; color:#e2e8f0; padding:12px 14px; border-radius:8px; overflow:auto; font-size:12.5px; max-height:320px; }
+  .pill { display:inline-block; padding:2px 9px; border-radius:999px; font-size:12px; border:1px solid var(--line); color:var(--muted); }
+  .pill.ok { color:var(--ok); border-color:#bfe6ce; background:#f2fbf6; }
+  .pill.warn { color:var(--warn); border-color:#f3d2bd; background:#fdf6f1; }
+  dl { display:grid; grid-template-columns:120px 1fr; gap:6px 12px; margin:0; }
+  dt { color:var(--muted); }
+  dd { margin:0; }
+</style>
+</head>
+<body>
+<header>
+  <h1>会议纪要助手</h1>
+  <span class="sub">T1 逐字稿整理 · T2 多材料问答与语音</span>
+</header>
+
+<main>
+  <section class="card">
+    <h2>服务状态</h2>
+    <dl id="health"><dt>加载中</dt><dd>…</dd></dl>
+  </section>
+
+  <section class="card">
+    <h2>联调冒烟</h2>
+    <div class="row">
+      <button id="btn-time">调用 /api/v1/time</button>
+      <span class="pill" id="verdict">未请求</span>
+    </div>
+    <pre id="out">点击按钮，观察统一信封 {code, message, data, trace_id}</pre>
+  </section>
+
+  <section class="card">
+    <h2>说明</h2>
+    <p style="margin:0;color:var(--muted)">
+      本页面由 FastAPI 直接托管，不需要 Node 构建。业务功能（上传逐字稿 → 生成纪要 → 任务）在后续版本接入。
+    </p>
+  </section>
+</main>
+
+<script>
+const $ = (s) => document.querySelector(s);
+
+async function api(path, init = {}) {
+  const res = await fetch(path, init);
+  const body = await res.json().catch(() => ({}));
+  const trace = res.headers.get("X-Trace-Id") || body.trace_id || "-";
+  return { status: res.status, ok: res.ok && body.code === 0, body, trace };
+}
+
+function renderHealth(h) {
+  if (!h.ok) { $("#health").innerHTML = "<dt>状态</dt><dd>接口异常</dd>"; return; }
+  const d = h.body.data;
+  $("#health").innerHTML = `
+    <dt>版本</dt><dd>${d.app_name} ${d.version}</dd>
+    <dt>模型</dt><dd><span class="pill ${d.llm_mode === 'live' ? 'ok' : 'warn'}">${d.llm_mode}</span> ${d.llm_model}</dd>
+    <dt>语音</dt><dd>${d.asr_mode}</dd>
+    <dt>数据库</dt><dd>${d.db}</dd>
+    <dt>运行时长</dt><dd>${d.uptime_s}s</dd>`;
+}
+
+$("#btn-time").onclick = async () => {
+  const btn = $("#btn-time"); btn.disabled = true;
+  try {
+    const r = await api("/api/v1/time");
+    $("#verdict").className = "pill " + (r.ok ? "ok" : "warn");
+    $("#verdict").textContent = r.ok ? `code=0 · HTTP ${r.status}` : `HTTP ${r.status}`;
+    $("#out").textContent = `X-Trace-Id: ${r.trace}\n\n` + JSON.stringify(r.body, null, 2);
+  } catch (e) {
+    $("#verdict").className = "pill warn"; $("#verdict").textContent = "网络错误";
+    $("#out").textContent = String(e);
+  } finally { btn.disabled = false; }
+};
+
+api("/api/v1/health").then(renderHealth).catch(() => renderHealth({ ok: false }));
+</script>
+</body>
+</html>
