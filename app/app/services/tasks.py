@@ -7,7 +7,7 @@
 """
 from __future__ import annotations
 
-from sqlalchemy import func, select
+from sqlalchemy import case, func, select
 from sqlalchemy.orm import Session
 
 from app.db.models import (Meeting, Minutes, MinutesItem, Project, ProjectMeeting,
@@ -115,7 +115,12 @@ def list_tasks(db: Session, status: str | None = None, q: str | None = None) -> 
     if q:
         like = f"%{q.strip()}%"
         stmt = stmt.where((Task.title.like(like)) | (Task.owner_name.like(like)) | (Task.content.like(like)))
-    rows = db.scalars(stmt.order_by(Task.status, Task.id)).all()
+    # 排序：待办 → 进行中 → 已完成 → 已取消，同状态按编号
+    order = case(
+        (Task.status == "TODO", 0), (Task.status == "DOING", 1),
+        (Task.status == "DONE", 2), else_=3,
+    )
+    rows = db.scalars(stmt.order_by(order, Task.id)).all()
     titles = {m.id: m.title for m in db.scalars(select(Meeting)).all()}
     return [task_dict(t, titles.get(t.source_meeting_id)) for t in rows]
 
