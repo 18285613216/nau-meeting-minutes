@@ -271,3 +271,20 @@ fastapi 0.167.0 | uvicorn 0.56.0 | SQLAlchemy 2.1.10 | pydantic 2.14.4
 openai 3.66.0 | httpx 0.29.0 | python-multipart 0.0.34
 faster-whisper 1.2.1 | ctranslate2 4.9.2 | av 15.1.0 | onnxruntime 1.32.0 | pytest 9.2.0
 ```
+
+## 附：推送 GitHub 失败（Recv failure / Could not connect）怎么办
+
+本机网络对 `github.com:443` 会被重置，但 `api.github.com`、`ssh.github.com:443` 正常。
+备用通道：SSH 走 443 端口。
+
+1. 本机已生成密钥 `~/.ssh/id_ed25519`，公钥已加到 GitHub 账号（Authentication Key）；
+2. 仓库里已配置 `core.sshCommand`（带 `-p 443`）和远端 `github-ssh`；
+3. 推送命令：
+
+```bash
+git push github-ssh main
+git push github-ssh --tags
+```
+
+换机器时重新生成密钥，把公钥加到 https://github.com/settings/ssh/new 即可。
+
