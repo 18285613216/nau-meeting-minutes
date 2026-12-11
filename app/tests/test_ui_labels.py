@@ -44,8 +44,22 @@ def test_card_no_longer_repeats_quote_or_type():
     assert '<span class="chip">${TYPE_LABEL[it.item_type]' not in html
 
 
-def test_edit_select_uses_formal_names():
-    """v0.7.1：编辑表单里类型下拉用正式叫法，"结论"显示为"已确定结论"。"""
+def test_edit_select_uses_short_names():
+    """v0.7.2：编辑表单类型名用短叫法："已确定 / 待确认 / 行动项"。"""
     html = DETAIL.read_text(encoding="utf-8")
-    assert 'const EDIT_LABEL = { CONCLUSION: "已确定结论"' in html
+    assert 'const EDIT_LABEL = { CONCLUSION: "已确定", QUESTION: "待确认", ACTION: "行动项" }' in html
     assert "${EDIT_LABEL[k]}" in html
+
+
+def test_summary_has_no_edit_button():
+    """v0.7.2：摘要在界面上不再提供编辑入口（后端 PATCH 接口保留给接口层使用）。"""
+    html = DETAIL.read_text(encoding="utf-8")
+    assert "btnEditSummary" not in html
+    assert "summaryInput" not in html
+
+
+def test_source_key_is_humanized():
+    """v0.7.2：原文出处右上角显示"第 N 句"，原始分句编号放在悬停提示里。"""
+    html = DETAIL.read_text(encoding="utf-8")
+    assert '`第 ${Number(segNo[1])} 句`' in html
+    assert "原文分句编号：" in html

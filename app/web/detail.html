@@ -36,16 +36,8 @@
       <section class="panel">
         <div class="panel-head">
           <h3>会议摘要</h3>
-          <button class="btn ghost small" id="btnEditSummary">编辑</button>
         </div>
         <div class="summary-box" id="summary">还没有整理结果。点右上角“重新整理”。</div>
-        <div id="summaryEdit" class="hidden" style="margin-top:10px">
-          <textarea id="summaryInput" rows="5" style="width:100%;box-sizing:border-box"></textarea>
-          <div class="row" style="margin-top:8px;justify-content:flex-end">
-            <button class="btn ghost small" id="btnCancelSummary">取消</button>
-            <button class="btn small" id="btnSaveSummary">确定</button>
-          </div>
-        </div>
       </section>
 
       <section class="panel">
@@ -131,7 +123,7 @@ async function api(path, opt = {}) {
 
 const TYPE_LABEL = { CONCLUSION: "结论", QUESTION: "待确认议题", ACTION: "行动项" };
 // 编辑表单里用正式叫法（分区标题怎么写，下拉就怎么写）
-const EDIT_LABEL = { CONCLUSION: "已确定结论", QUESTION: "待确认议题", ACTION: "行动项" };
+const EDIT_LABEL = { CONCLUSION: "已确定", QUESTION: "待确认", ACTION: "行动项" };
 const TRACE_TEXT = { OK: "原文可定位", PARTIAL: "原文部分匹配", UNVERIFIED: "未找到原文，请人工核对", MANUAL: "人工添加" };
 const TRACE_CLS = { OK: "ok", PARTIAL: "warn", UNVERIFIED: "danger" };
 
@@ -379,7 +371,10 @@ async function showSource(el) {
     const s = await api(`/api/v1/items/${el.dataset.id}/source`);
     $("#srcHint").classList.add("hidden");
     $("#srcBody").classList.remove("hidden");
-    $("#srcKey").textContent = s.quote_seg_key || "未定位";
+    const segKey = s.quote_seg_key || "";
+    const segNo = segKey.match(/(\d+)/);
+    $("#srcKey").textContent = segNo ? `第 ${Number(segNo[1])} 句` : "未定位";
+    $("#srcKey").title = segKey ? `原文分句编号：${segKey}（逐字稿里的第 ${Number(segNo ? segNo[1] : 0)} 句）` : "";
     const seg = s.segment_text || "";
     const q = s.quote || "";
     let html = esc(seg);
@@ -471,24 +466,6 @@ function toast(msg) {
 }
 
 $("#btnExport").addEventListener("click", exportMinutes);
-
-$("#btnEditSummary").addEventListener("click", () => {
-  const cur = DATA?.minutes?.summary || "";
-  $("#summaryInput").value = cur;
-  $("#summaryEdit").classList.remove("hidden");
-  $("#summaryInput").focus();
-});
-$("#btnCancelSummary").addEventListener("click", () => $("#summaryEdit").classList.add("hidden"));
-$("#btnSaveSummary").addEventListener("click", async () => {
-  try {
-    await api(`/api/v1/meetings/${id}/summary`, { method: "PATCH", body: JSON.stringify({ summary: $("#summaryInput").value }) });
-    $("#summaryEdit").classList.add("hidden");
-    setDirty(true);
-    await reload();
-  } catch (e) {
-    alert("保存摘要失败：" + e.message);
-  }
-});
 
 $("#btnReanalyze").addEventListener("click", async () => {
   if (dirty && !confirm("重新整理会生成新版本纪要，当前未保存的修改会丢。继续？")) return;
