@@ -41,7 +41,7 @@ def _env(name: str, default: str = "") -> str:
 @dataclass(frozen=True)
 class Settings:
     app_name: str = "会议纪要助手"
-    version: str = "0.3.0"
+    version: str = "0.3.1"
     host: str = _env("HOST", "127.0.0.1")
     port: int = int(_env("PORT", "8000") or 8000)
     db_url: str = _env("DATABASE_URL", f"sqlite:///{DATA_DIR / 'camp.db'}")

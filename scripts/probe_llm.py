@@ -35,7 +35,8 @@ PROMPT = (
 
 def load_dotenv() -> None:
     """有 .env 就读一下，避免每次都 set 环境变量。"""
-    for base in (Path.cwd(), Path.cwd().parent, Path(__file__).resolve().parent.parent):
+    for base in (Path.cwd(), Path.cwd().parent, Path(__file__).resolve().parent.parent,
+                 Path(__file__).resolve().parent.parent / "app"):
         env_file = base / ".env"
         if not env_file.exists():
             continue

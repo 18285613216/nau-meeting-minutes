@@ -1,0 +1,110 @@
+
+=== plain ===
+{
+  "mode": "plain",
+  "runs": [
+    {
+      "ok": true,
+      "latency_ms": 447,
+      "json_parsed": true,
+      "finish_reason": "stop",
+      "raw": "{\"ok\": true, \"speaker\": \"李航\", \"due\": \"2026-12-03\"}",
+      "usage": {
+        "prompt": 44,
+        "completion": 24,
+        "total": 68
+      }
+    },
+    {
+      "ok": true,
+      "latency_ms": 346,
+      "json_parsed": true,
+      "finish_reason": "stop",
+      "raw": "{\"ok\": true, \"speaker\": \"李航\", \"due\": \"2026-12-03\"}",
+      "usage": {
+        "prompt": 44,
+        "completion": 24,
+        "total": 68
+      }
+    },
+    {
+      "ok": true,
+      "latency_ms": 427,
+      "json_parsed": true,
+      "finish_reason": "stop",
+      "raw": "{\"ok\": true, \"speaker\": \"李航\", \"due\": \"2026-12-03\"}",
+      "usage": {
+        "prompt": 44,
+        "completion": 24,
+        "total": 68
+      }
+    }
+  ],
+  "success_rate": "3/3",
+  "json_rate": "3/3",
+  "avg_latency_ms": 406
+}
+
+=== 结论 ===
+{
+  "llm_reachable": true,
+  "json_object_supported": false,
+  "notes": "json_rate 低于 3/3 时，prompt 里必须写死格式，并在代码里做一次修复重试。"
+}
+
+--- 完整报告（可重定向保存）---
+{
+  "base_url": "https://api.deepseek.com/v1",
+  "model": "deepseek-chat",
+  "checks": [
+    {
+      "mode": "plain",
+      "runs": [
+        {
+          "ok": true,
+          "latency_ms": 447,
+          "json_parsed": true,
+          "finish_reason": "stop",
+          "raw": "{\"ok\": true, \"speaker\": \"李航\", \"due\": \"2026-12-03\"}",
+          "usage": {
+            "prompt": 44,
+            "completion": 24,
+            "total": 68
+          }
+        },
+        {
+          "ok": true,
+          "latency_ms": 346,
+          "json_parsed": true,
+          "finish_reason": "stop",
+          "raw": "{\"ok\": true, \"speaker\": \"李航\", \"due\": \"2026-12-03\"}",
+          "usage": {
+            "prompt": 44,
+            "completion": 24,
+            "total": 68
+          }
+        },
+        {
+          "ok": true,
+          "latency_ms": 427,
+          "json_parsed": true,
+          "finish_reason": "stop",
+          "raw": "{\"ok\": true, \"speaker\": \"李航\", \"due\": \"2026-12-03\"}",
+          "usage": {
+            "prompt": 44,
+            "completion": 24,
+            "total": 68
+          }
+        }
+      ],
+      "success_rate": "3/3",
+      "json_rate": "3/3",
+      "avg_latency_ms": 406
+    }
+  ],
+  "conclusion": {
+    "llm_reachable": true,
+    "json_object_supported": false,
+    "notes": "json_rate 低于 3/3 时，prompt 里必须写死格式，并在代码里做一次修复重试。"
+  }
+}
