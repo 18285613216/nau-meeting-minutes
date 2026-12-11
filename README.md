@@ -53,6 +53,10 @@ curl -F "file=@samples\meeting.mp3" "http://127.0.0.1:8000/api/v1/asr"
 
 模型 `small` 在纯 CPU 上的实测速度：**293 秒音频 → 105 秒转写**（2.8× 实时）。
 
+> 实测转写会有同音错字（"差旅费→差率""演示→掩饰""原型→圆形""李航→礼航"），
+> 所以语音链路必须是 **转写 → 人工校对 → 再整理**，校对结果落 `meeting_transcript.corrected`，
+> 不能让 AI 拿错字直接生成纪要。
+
 ### 可选：接真实大模型
 
 复制 `app\.env.example` 为 `app\.env`，填三行：
