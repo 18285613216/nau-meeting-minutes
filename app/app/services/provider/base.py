@@ -40,3 +40,7 @@ class BaseProvider:
 
     def analyze(self, transcript: str, segments: list[Segment], title: str) -> AnalysisResult:
         raise NotImplementedError
+
+    def chat(self, system: str, user: str) -> str:
+        """自由问答（多材料问答用）：返回纯文本，不要求 JSON。"""
+        raise NotImplementedError

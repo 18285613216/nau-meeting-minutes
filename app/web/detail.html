@@ -13,6 +13,8 @@
     <span class="badge gray small" id="modeBadge">…</span>
     <!-- v0.8.2：不再显示"未保存"角标，保存状态只靠右上角保存动作和导出前的提醒 -->
     <div class="spacer"></div>
+    <button class="btn ghost" id="btnQA">材料问答</button>
+    <a class="btn ghost" href="/tasks.html">任务跟踪</a>
     <a class="btn ghost" href="/">← 返回列表</a>
     <button class="btn ghost" id="btnExport">会议导出</button>
     <button class="btn ghost" id="btnVoice">补充录音</button>
@@ -841,5 +843,182 @@ $("#fVoice").addEventListener("change", async (ev) => {
     <div id="histBody" style="overflow:auto;padding:4px 14px 14px"></div>
   </div>
 </div>
+<div id="qaMask" class="hidden" style="position:fixed;inset:0;background:rgba(15,23,42,.38);display:flex;align-items:center;justify-content:center;z-index:41">
+  <div style="width:980px;max-width:95vw;height:78vh;background:#fff;border-radius:12px;box-shadow:0 18px 50px rgba(15,23,42,.25);display:flex;flex-direction:column;overflow:hidden">
+    <div style="display:flex;align-items:center;gap:10px;padding:13px 16px;border-bottom:1px solid var(--line)">
+      <b>多材料问答</b>
+      <span class="tiny muted">根据「逐字稿 + 纪要条目 + 上传材料」回答，每句都带编号出处</span>
+      <div class="spacer"></div>
+      <button class="btn ghost small" id="qaClose">关闭</button>
+    </div>
+    <div style="flex:1;display:flex;min-height:0">
+      <div style="width:270px;border-right:1px solid var(--line);display:flex;flex-direction:column;min-height:0">
+        <div style="padding:10px 12px;border-bottom:1px dashed var(--line)">
+          <b class="tiny">材料（可选）</b>
+          <div class="tiny muted" style="margin-top:2px">支持 txt / md / docx / pdf，单个 ≤25MB</div>
+          <label class="btn ghost small" style="margin-top:8px;display:inline-block">上传材料
+            <input type="file" id="matFile" accept=".txt,.md,.docx,.pdf" style="display:none">
+          </label>
+        </div>
+        <div id="matList" style="flex:1;overflow:auto;padding:8px 10px"></div>
+      </div>
+      <div style="flex:1;display:flex;flex-direction:column;min-height:0">
+        <div id="qaLog" style="flex:1;overflow:auto;padding:12px 14px"></div>
+        <div style="padding:10px 12px;border-top:1px solid var(--line);display:flex;gap:8px">
+          <input class="input" id="qaQ" placeholder="例如：场地最多能坐多少人？预算多少？" style="flex:1">
+          <button class="btn primary" id="qaAsk">提问</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+<script>
+const qaMask = document.getElementById("qaMask");
+const qaLog = document.getElementById("qaLog");
+const qaMid = new URLSearchParams(location.search).get("id");
+let qaReady = false;
+
+function qaEsc(s) {
+  return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+
+async function qaFetch(path, opt = {}) {
+  const res = await fetch(path, Object.assign({ headers: { "Content-Type": "application/json" } }, opt));
+  const body = await res.json();
+  if (!res.ok || body.code !== 0) throw new Error(body.message || `请求失败 ${res.status}`);
+  return body.data;
+}
+
+async function loadMaterials() {
+  const data = await qaFetch(`/api/v1/meetings/${qaMid}/materials`);
+  const box = document.getElementById("matList");
+  if (!data.items.length) {
+    box.innerHTML = `<p class="tiny muted" style="padding:4px 2px">还没上传材料。逐字稿和纪要条目本身也能被检索。</p>`;
+    return;
+  }
+  box.innerHTML = data.items.map((m) => `
+    <div class="mat-row" style="padding:8px 6px;border-bottom:1px dashed var(--line)">
+      <div class="tiny" style="font-weight:600;word-break:break-all">${qaEsc(m.filename)}</div>
+      <div class="tiny muted">${m.char_count} 字</div>
+      <button class="btn ghost small" data-del="${m.id}" style="margin-top:4px">删除</button>
+    </div>`).join("");
+  box.querySelectorAll("[data-del]").forEach((b) => b.addEventListener("click", async () => {
+    if (!confirm("删掉这份材料？删了就不能再拿它回答问题。")) return;
+    try { await qaFetch(`/api/v1/meetings/${qaMid}/materials/${b.dataset.del}`, { method: "DELETE" }); await loadMaterials(); }
+    catch (e) { alert(e.message); }
+  }));
+}
+
+function bubble(role, html) {
+  const wrap = document.createElement("div");
+  wrap.style.margin = "0 0 12px";
+  wrap.innerHTML = role === "me"
+    ? `<div class="tiny muted" style="text-align:right">${qaEsc(html)}</div>`
+    : `<div class="tiny" style="display:flex;gap:6px;align-items:flex-start"><span class="badge green small">答</span><div style="flex:1">${html}</div></div>`;
+  qaLog.appendChild(wrap);
+  qaLog.scrollTop = qaLog.scrollHeight;
+}
+
+function citationChip(c) {
+  const t = qaEsc(c.text || "");
+  const short = (c.text || "").replace(/\s+/g, " ").slice(0, 40);
+  return `<button class="chip" data-ref="${qaEsc(c.ref)}" data-start="${c.char_start ?? ""}" data-end="${c.char_end ?? ""}"
+    title="${t}" style="margin:6px 6px 0 0;cursor:pointer;border:1px solid var(--line);background:#f7f8fa;border-radius:999px;font-size:12px;padding:2px 9px">
+    ${qaEsc(c.ref)} · ${qaEsc(c.label || "")}｜${qaEsc(short)}${(c.text || "").length > 40 ? "…" : ""}
+  </button>`;
+}
+
+function selectRange(start, end) {
+  const root = document.getElementById("srcText");
+  if (!root || start == null) return;
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  let pos = 0, first = null, last = null;
+  let node;
+  while ((node = walker.nextNode())) {
+    const len = node.textContent.length;
+    if (!first && start < pos + len) first = { node, offset: Math.max(0, start - pos) };
+    if (!last && end != null && end <= pos + len) last = { node, offset: end - pos };
+    pos += len;
+  }
+  if (!first) return;
+  const range = document.createRange();
+  range.setStart(first.node, first.offset);
+  if (last) range.setEnd(last.node, last.offset); else range.setEnd(first.node, first.node.textContent.length);
+  const sel = window.getSelection();
+  sel.removeAllRanges();
+  sel.addRange(range);
+  const panel = document.getElementById("srcPanel") || root;
+  panel.scrollIntoView({ block: "nearest", behavior: "smooth" });
+}
+
+async function ask(question) {
+  bubble("me", question);
+  bubble("sys", `<span class="muted">检索中…</span>`);
+  const holder = qaLog.lastElementChild;
+  try {
+    const data = await qaFetch(`/api/v1/meetings/${qaMid}/ask`, { method: "POST", body: JSON.stringify({ question }) });
+    const tags = data.mode === "llm" ? "" : data.mode === "fallback" ? `<span class="tiny" style="color:#9a6100">（模型不可用，先给检索结果）</span>` : "";
+    holder.querySelector("div[style*='flex:1']").innerHTML =
+      `<div style="font-size:13.5px;line-height:1.75;white-space:pre-wrap">${qaEsc(data.answer)}</div>${tags}
+       <div style="margin-top:4px">${(data.citations || []).map(citationChip).join("")}</div>`;
+    qaLog.querySelectorAll(".chip").forEach((b) => {
+      b.addEventListener("click", () => {
+        const s = b.dataset.start, e = b.dataset.end;
+        if (s !== "") {
+          qaMask.classList.add("hidden");       // 先收起弹窗，才能看见原文
+          setTimeout(() => {
+            selectRange(Number(s), Number(e));
+            if (typeof toast === "function") toast("已定位到原文对应位置");
+          }, 120);
+        } else {
+          alert(b.title);
+        }
+      });
+    });
+  } catch (e) {
+    holder.querySelector("div[style*='flex:1']").innerHTML = `<span style="color:#b42318">${qaEsc(e.message)}</span>`;
+  }
+}
+
+document.getElementById("btnQA").addEventListener("click", async () => {
+  qaMask.classList.remove("hidden");
+  if (!qaReady) {
+    qaReady = true;
+    bubble("sys", `<span class="muted">可以直接问：这次会议定了什么、谁负责什么、截止时间、预算…<br>答案里的编号可以点击，会自动跳到原文对应位置。</span>`);
+  }
+  loadMaterials().catch((e) => bubble("sys", `<span style="color:#b42318">${qaEsc(e.message)}</span>`));
+  document.getElementById("qaQ").focus();
+});
+document.getElementById("qaClose").addEventListener("click", () => qaMask.classList.add("hidden"));
+qaMask.addEventListener("click", (e) => { if (e.target.id === "qaMask") qaMask.classList.add("hidden"); });
+
+document.getElementById("qaAsk").addEventListener("click", () => {
+  const q = document.getElementById("qaQ").value.trim();
+  if (!q) return;
+  document.getElementById("qaQ").value = "";
+  ask(q);
+});
+document.getElementById("qaQ").addEventListener("keydown", (e) => {
+  if (e.key === "Enter") document.getElementById("qaAsk").click();
+});
+
+document.getElementById("matFile").addEventListener("change", async (e) => {
+  const file = e.target.files[0];
+  if (!file) return;
+  const fd = new FormData();
+  fd.append("file", file);
+  try {
+    const res = await fetch(`/api/v1/meetings/${qaMid}/materials`, { method: "POST", body: fd });
+    const body = await res.json();
+    if (body.code !== 0) throw new Error(body.message || "上传失败");
+    await loadMaterials();
+    bubble("sys", `<span class="muted">已保存材料「${qaEsc(file.name)}」，现在提问会一起检索。</span>`);
+  } catch (err) {
+    alert(err.message);
+  } finally {
+    e.target.value = "";
+  }
+});
+</script>
 </body>
 </html>

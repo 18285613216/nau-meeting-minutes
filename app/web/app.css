@@ -286,7 +286,7 @@ body.detail main.wrap { height: calc(100vh - 60px); display: flex; flex-directio
 body.detail .grid-2 { flex: 1; min-height: 0; align-items: stretch; }
 body.detail .main-col { display: flex; flex-direction: column; min-height: 0; gap: 14px; }
 body.detail .main-col > .panel { margin: 0; flex: none; margin-right: 16px; }  /* 与清单区右边界对齐（8px padding + 8px 滚动条） */
-body.detail .summary-box { max-height: 110px; overflow-y: scroll; }  /* 摘要框高度减半，内部滚动 */
+body.detail .summary-box { max-height: 136px; overflow-y: scroll; }  /* 摘要框按四行文字定高，内部滚动 */
 body.detail .items-scroll { flex: 1; min-height: 0; overflow-y: scroll; overflow-x: hidden;
   display: flex; flex-direction: column; gap: 14px; padding-right: 8px; padding-bottom: 6px; scrollbar-gutter: stable; }
 body.detail .items-scroll > .panel { margin: 0; }
@@ -302,4 +302,9 @@ body.detail ::-webkit-scrollbar-track { background: transparent; }
   body.detail .main-col, body.detail .side { overflow: visible; }
   body.detail .items-scroll { overflow: visible; padding-right: 0; }
 }
+
+/* v1.5.0：详情页顶栏按钮变多了，压缩间距和字号，避免折成三行 */
+body.detail .top .wrap { gap: 8px; }
+body.detail .top .btn { padding: 6px 10px; font-size: 13px; white-space: nowrap; }
+body.detail .top .logo { white-space: nowrap; }
 

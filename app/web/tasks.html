@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>任务跟踪 · 会议纪要助手</title>
+<link rel="stylesheet" href="/app.css" />
+<style>
+  body.tasks { background: var(--bg); }
+  .stat-row { display: flex; gap: 12px; flex-wrap: wrap; margin: 14px 0; }
+  .s-card { flex: 1; min-width: 140px; background: #fff; border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 14px; }
+  .s-card b { display: block; font-size: 24px; line-height: 1.2; }
+  .s-card span { font-size: 12.5px; color: var(--muted); }
+  .filters .btn.on { background: var(--brand); border-color: var(--brand); color: #fff; }
+  .filters { display: flex; gap: 8px; align-items: center; margin: 10px 0 14px; flex-wrap: wrap; }
+  
+  .task { background: #fff; border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 14px; margin-bottom: 10px; }
+  .task .line1 { display: flex; align-items: center; gap: 10px; }
+  .task .title { font-weight: 600; }
+  .task .meta { color: var(--muted); font-size: 12.5px; margin-top: 4px; }
+  .badge { font-size: 12px; padding: 1px 8px; border-radius: 999px; }
+  .badge.TODO { background: #eef1f6; color: #47526b; }
+  .badge.DOING { background: #e7f0ff; color: #1c4fb5; }
+  .badge.DONE { background: #e6f7ec; color: #16794a; }
+  .badge.CANCELLED { background: #f2f2f4; color: #8a8f99; }
+  .badge.DOING::before { content: "进行中"; }
+  .badge.TODO::before { content: "待办"; }
+  .badge.DONE::before { content: "已完成"; }
+  .badge.CANCELLED::before { content: "已取消"; }
+  .badge.DOING, .badge.TODO, .badge.DONE, .badge.CANCELLED { font-size: 0; }
+  .badge.DOING::before, .badge.TODO::before, .badge.DONE::before, .badge.CANCELLED::before { font-size: 12px; }
+  .evt { padding: 8px 0; border-bottom: 1px dashed var(--line); font-size: 13px; }
+  .evt:last-child { border-bottom: 0; }
+  .evt .when { color: var(--muted); font-size: 12px; }
+</style>
+</head>
+<body class="tasks">
+<header class="top">
+  <div class="wrap">
+    <a class="logo" href="/">会议<span>纪要</span>助手</a>
+    <span class="badge gray small">任务跟踪</span>
+    <div class="spacer"></div>
+    <a class="btn ghost small" href="/">← 返回会议列表</a>
+    <a class="btn primary small" href="/">＋ 新建会议</a>
+  </div>
+</header>
+<main class="wrap" style="padding-top:18px;padding-bottom:28px">
+  <div class="stat-row" id="stats"></div>
+  <div class="filters">
+    <button class="btn ghost small on" data-status="">全部</button>
+    <button class="btn ghost small" data-status="TODO">待办</button>
+    <button class="btn ghost small" data-status="DOING">进行中</button>
+    <button class="btn ghost small" data-status="DONE">已完成</button>
+    <div class="spacer"></div>
+    <input class="input" id="q" placeholder="搜索任务关键词" style="width:220px">
+  </div>
+  <div id="list"></div>
+  <p class="tiny muted" style="margin-top:10px">任务来自会议「行动项清单」：保存纪要时自动同步，重复同步不会重复建；每次改状态、改负责人都会留一条记录。</p>
+</main>
+
+<div id="evtMask" class="hidden" style="position:fixed;inset:0;background:rgba(15,23,42,.38);display:flex;align-items:center;justify-content:center;z-index:40">
+  <div style="width:620px;max-width:92vw;max-height:80vh;background:#fff;border-radius:12px;box-shadow:0 18px 50px rgba(15,23,42,.25);display:flex;flex-direction:column;overflow:hidden">
+    <div style="display:flex;align-items:center;padding:14px 16px;border-bottom:1px solid var(--line)">
+      <b>变更记录</b><div class="spacer"></div>
+      <button class="btn ghost small" id="evtClose">关闭</button>
+    </div>
+    <div id="evtBody" style="overflow:auto;padding:6px 16px 14px"></div>
+  </div>
+</div>
+
+<script>
+const $ = (s) => document.querySelector(s);
+let state = { status: "", q: "" };
+const LABEL = { TODO: "待办", DOING: "进行中", DONE: "已完成", CANCELLED: "已取消" };
+
+async function api(path, opts) {
+  const res = await fetch(path, Object.assign({ headers: { "Content-Type": "application/json" } }, opts || {}));
+  const body = await res.json();
+  if (!res.ok || body.code !== 0) throw new Error(body.message || `请求失败 ${res.status}`);
+  return body.data;
+}
+
+function fmtTime(iso) {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  return `${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")} ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+}
+
+function esc(s) { return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
+
+async function load() {
+  const params = new URLSearchParams();
+  if (state.status) params.set("status", state.status);
+  if (state.q) params.set("q", state.q);
+  const data = await api(`/api/v1/tasks?${params}`);
+  const st = data.stats || {};
+  $("#stats").innerHTML = [
+    ["总数", st.total || 0], ["待办", st.TODO || 0], ["进行中", st.DOING || 0], ["已完成", st.DONE || 0], ["已取消", st.CANCELLED || 0],
+  ].map(([k, v]) => `<div class="s-card"><b>${v}</b><span>${k}</span></div>`).join("");
+  if (!data.items.length) {
+    $("#list").innerHTML = `<div class="panel"><p class="muted">还没有任务。打开一场会议的纪要，点「保存」，行动项就会变成这里的任务。</p></div>`;
+    return;
+  }
+  $("#list").innerHTML = data.items.map((t) => `
+    <div class="task" data-id="${t.id}">
+      <div class="line1">
+        <span class="title">${esc(t.title)}</span>
+        <span class="badge ${t.status}">${LABEL[t.status] || t.status}</span>
+        <div class="spacer"></div>
+        ${t.status === "TODO" ? `<button class="btn ghost small" data-act="start">开始</button>` : ""}
+        ${t.status === "TODO" || t.status === "DOING" ? `<button class="btn ghost small" data-act="done">完成</button>` : ""}
+        <button class="btn ghost small" data-act="events">记录</button>
+      </div>
+      <div class="meta">
+        负责人：${esc(t.owner_name || "—")}（${t.owner_status === "CONFIRMED" ? "已确定" : t.owner_status === "UNASSIGNED" ? "未提及" : "待确认"}）
+        · 截止：${esc(t.due_date || "—")}${t.due_status ? `（${t.due_status === "CONFIRMED" ? "已确定" : "待确认"}）` : ""}
+        ${t.source_meeting_id ? ` · 来源：<a href="/meeting.html?id=${t.source_meeting_id}">会议 #${t.source_meeting_id}</a>` : ""}
+        ${t.code ? ` · 编号 ${esc(t.code)}` : ""}
+      </div>
+    </div>`).join("");
+}
+
+async function patch(id, body) {
+  await api(`/api/v1/tasks/${id}`, { method: "PATCH", body: JSON.stringify(body) });
+  await load();
+}
+
+async function showEvents(id) {
+  const data = await api(`/api/v1/tasks/${id}/events`);
+  const LABEL_E = { CREATED: "新建", STATUS_CHANGED: "状态变更", UPDATED: "信息更新", CANCELLED: "取消" };
+  $("#evtBody").innerHTML = data.items.length
+    ? data.items.map((e) => `
+      <div class="evt">
+        <b>${LABEL_E[e.event_type] || e.event_type}</b>
+        <span class="when">${esc(fmtTime(e.created_at))}</span>
+        <div class="meta">${esc(e.summary || "")}</div>
+      </div>`).join("")
+    : `<p class="muted">没有记录</p>`;
+  $("#evtMask").classList.remove("hidden");
+}
+
+$("#list").addEventListener("click", async (ev) => {
+  const btn = ev.target.closest("button[data-act]");
+  if (!btn) return;
+  const id = Number(btn.closest(".task").dataset.id);
+  const act = btn.dataset.act;
+  try {
+    if (act === "start") await patch(id, { status: "DOING" });
+    if (act === "done") await patch(id, { status: "DONE" });
+    if (act === "events") await showEvents(id);
+  } catch (e) { alert(e.message); }
+});
+
+document.querySelectorAll(".filters [data-status]").forEach((b) => b.addEventListener("click", () => {
+  document.querySelectorAll(".filters [data-status]").forEach((x) => x.classList.remove("on"));
+  b.classList.add("on");
+  state.status = b.dataset.status;
+  load();
+}));
+let timer = null;
+$("#q").addEventListener("input", () => {
+  clearTimeout(timer);
+  timer = setTimeout(() => { state.q = $("#q").value.trim(); load(); }, 250);
+});
+$("#evtClose").addEventListener("click", () => $("#evtMask").classList.add("hidden"));
+$("#evtMask").addEventListener("click", (e) => { if (e.target.id === "evtMask") $("#evtMask").classList.add("hidden"); });
+
+load().catch((e) => { $("#list").innerHTML = `<div class="panel"><p class="muted">${esc(e.message)}</p></div>`; });
+</script>
+</body>
+</html>

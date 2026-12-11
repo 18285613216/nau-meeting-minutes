@@ -131,6 +131,9 @@ class MockProvider(BaseProvider):
     name = "mock"
     model = "rule-based"
 
+    def chat(self, system: str, user: str) -> str:
+        return _mock_chat(system, user)
+
     def analyze(self, transcript: str, segments: list[Segment], title: str) -> AnalysisResult:
         t0 = time.perf_counter()
         items: list[dict] = []
@@ -199,3 +202,32 @@ class MockProvider(BaseProvider):
         if q:
             parts.append("仍需确认：" + "；".join(q[:2]) + "。")
         return "".join(parts)
+
+
+def _mock_chat(system: str, user: str) -> str:
+    """离线问答：从【材料片段】里挑和问题字面最像的两条，直接引用。"""
+    import re
+
+    question = ""
+    m = re.search(r"【问题】\s*(.+)", user)
+    if m:
+        question = m.group(1).strip()
+    lines = [ln.strip() for ln in user.splitlines() if ln.strip().startswith("[")]
+    if not lines:
+        return "材料里没有找到相关信息。"
+    q_chars = set(re.findall(r"[\u4e00-\u9fff]", question))
+
+    def score(line: str) -> int:
+        return len(q_chars & set(line))
+
+    ranked = sorted(lines, key=score, reverse=True)
+    if score(ranked[0]) == 0:  # 一个字都没对上，不硬凑
+        return "材料里没有找到相关信息。"
+    best = [ln for ln in ranked[:2] if score(ln) > 0]
+    parts = []
+    for ln in best:
+        tag = ln.split("]", 1)[0].lstrip("[")
+        body = ln.split("]", 1)[1].strip(" ：")
+        parts.append(f"根据材料：{body[:80]}{'…' if len(body) > 80 else ''}[{tag}]")
+    return "；".join(parts)
+

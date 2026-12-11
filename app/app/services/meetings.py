@@ -970,11 +970,19 @@ def update_summary(db: Session, meeting_id: int, summary: str) -> dict:
 
 
 def save_minutes(db: Session, meeting_id: int) -> dict:
+    """保存纪要 = 落版本 + 同步任务（v1.5.0 起行动项会自动变成可跟踪任务）。"""
     minutes = _minutes_of_meeting(db, meeting_id)
     minutes.saved_at = _now()
     minutes.dirty = False
     add_audit(db, "MINUTES", minutes.id, "SAVE", {"saved_at": minutes.saved_at.isoformat()})
     db.commit()
+    # 行动项 → 可跟踪任务；同步失败不能影响保存本身
+    try:
+        from app.services import tasks as task_svc
+
+        task_svc.sync_tasks(db, meeting_id)
+    except Exception:  # noqa: BLE001
+        db.rollback()
     return {
         "minutes_id": minutes.id,
         "saved_at": minutes.saved_at.isoformat(),

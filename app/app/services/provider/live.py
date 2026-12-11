@@ -84,6 +84,18 @@ class LiveProvider(BaseProvider):
         return (int(getattr(usage, "prompt_tokens", 0) or 0),
                 int(getattr(usage, "completion_tokens", 0) or 0))
 
+    def chat(self, system: str, user: str) -> str:
+        try:
+            resp = self._client.chat.completions.create(
+                model=self.model,
+                messages=[{"role": "system", "content": system},
+                          {"role": "user", "content": user}],
+                temperature=0.1,
+            )
+        except Exception as exc:  # noqa: BLE001
+            raise ProviderError(f"模型调用失败：{type(exc).__name__}: {exc}") from exc
+        return (resp.choices[0].message.content or "").strip()
+
     def analyze(self, transcript: str, segments: list[Segment], title: str) -> AnalysisResult:
         t0 = time.perf_counter()
         user = f"会议标题：{title}\n\n会议逐字稿：\n{transcript}\n\n请按要求输出 JSON。"
