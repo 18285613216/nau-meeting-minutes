@@ -14,7 +14,7 @@ from app.services import meetings as svc
 TEXT = "陈晨：今天把分享会的事过一下。\n王悦：场地定在教二楼 301。"
 
 
-def _fake(_path, language="zh"):
+def _fake(_path, language="zh", **kwargs):
     return {
         "text": TEXT,
         "segments": [{"start": 0.0, "end": 2.5, "text": TEXT}],
@@ -81,7 +81,7 @@ def test_size_limit(monkeypatch):
 
 
 def test_asr_failure_keeps_old_content(monkeypatch):
-    def boom(_path, language="zh"):
+    def boom(_path, language="zh", **kwargs):
         raise asr.AsrError("模型没装")
 
     monkeypatch.setattr(asr, "transcribe", boom)

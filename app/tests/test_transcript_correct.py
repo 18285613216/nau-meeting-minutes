@@ -10,7 +10,7 @@ RAW = "晨晨：今天把分享会的事情过一下。王岳：场地定在教�
 FIXED = "陈晨：今天把分享会的事情过一下。王悦：场地定在教二楼 301。"
 
 
-def _fake(_path, language="zh"):
+def _fake(_path, language="zh", **kwargs):
     return {"text": RAW, "segments": [{"start": 0.0, "end": 2.5, "text": RAW}],
             "language": "zh", "duration_s": 12.5, "model": "fake-small", "cost_ms": 120}
 

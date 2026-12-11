@@ -51,6 +51,19 @@
         <span class="tiny muted" id="voiceState">支持 mp3 / wav / m4a，单个 ≤ 25MB</span>
         <input type="file" id="fVoice" class="hidden" accept=".mp3,.wav,.m4a,.flac,.ogg,.webm,.aac,.mp4,audio/*" />
       </div>
+      <div class="row" style="gap:8px;margin-top:6px;align-items:center;flex-wrap:wrap">
+        <span class="tiny muted">发言人数量</span>
+        <select id="fSpeakers" style="height:30px;padding:0 8px;border:1px solid var(--line);border-radius:6px;background:#fff">
+          <option value="">自动判断</option>
+          <option value="2">2 人</option>
+          <option value="3">3 人</option>
+          <option value="4">4 人</option>
+          <option value="5">5 人</option>
+          <option value="6">6 人</option>
+        </select>
+        <span class="tiny muted">转写会把发言人先编成 1、2、3…；自动判断不准时，先选人数再转写</span>
+      </div>
+      <div id="spkMap" class="spkmap hidden"></div>
       <div class="err" id="fErr"></div>
       <div class="row" style="justify-content:flex-end;margin-top:10px">
         <button class="btn ghost" id="btnCancel">取消</button>
@@ -256,7 +269,11 @@ async function autoFill() {
     // 猜不出来不影响新建，用户自己填即可
   }
 }
-$("#fContent").addEventListener("input", () => { clearTimeout(autoTimer); autoTimer = setTimeout(autoFill, 500); });
+$("#fContent").addEventListener("input", () => {
+  renderSpkMap();  // 手打/粘贴了 "1：…" 也弹映射框
+  clearTimeout(autoTimer);
+  autoTimer = setTimeout(autoFill, 500);
+});
 ["#fTitle", "#fDate", "#fParticipants"].forEach((sel) => {
   $(sel).addEventListener("input", (e) => { e.target.dataset.auto = "0"; });
 });
@@ -294,6 +311,45 @@ $("#btnCreate").addEventListener("click", async () => {
 
 loadHealth();
 loadList();
+// ---- 发言人映射：转写文本是 "1：…\n2：…"，把编号换成人名（只改表单文本）
+function speakerNumbers(text) {
+  const out = new Set();
+  String(text || "").split(/\r?\n/).forEach((line) => {
+    const m = line.match(/^\s*(\d+)\s*[：:]/);
+    if (m) out.add(m[1]);
+  });
+  return [...out].sort((a, b) => Number(a) - Number(b));
+}
+
+function renderSpkMap() {
+  const box = $("#spkMap");
+  const nums = speakerNumbers($("#fContent").value);
+  if (nums.length < 2) { box.innerHTML = ""; box.classList.add("hidden"); return; }
+  box.classList.remove("hidden");
+  box.innerHTML = `<div class="tiny muted" style="margin-bottom:6px">发言人映射：把编号填成人名（留空保留编号）</div>` +
+    nums.map((n) => `<span class="spk"><b>${n}</b><input data-spk="${n}" placeholder="人名"></span>`).join("") +
+    `<button type="button" class="btn ghost small" id="spkApply">应用映射</button>`;
+}
+
+document.addEventListener("click", (e) => {
+  if (e.target.id !== "spkApply") return;
+  const box = $("#spkMap");
+  const map = {};
+  box.querySelectorAll("input[data-spk]").forEach((i) => {
+    const v = i.value.trim();
+    if (v) map[i.dataset.spk] = v;
+  });
+  let n = 0;
+  $("#fContent").value = $("#fContent").value.split(/\r?\n/).map((line) => {
+    const m = line.match(/^(\s*)(\d+)(\s*[：:])/);
+    if (m && map[m[2]]) { n += 1; return `${m[1]}${map[m[2]]}${m[3]}${line.slice(m[0].length)}`; }
+    return line;
+  }).join("\n");
+  $("#fContent").dispatchEvent(new Event("input", { bubbles: true }));
+  box.classList.add("hidden");
+  voiceMsg(`已把 ${n} 行编号替换成人名，再确认内容后创建`);
+});
+
 // ---- 语音转写：上传音频 → 自动填进逐字稿框（再走一次自动填名称/时间/参会人）
 function voiceMsg(text, bad) {
   const el = $("#voiceState");
@@ -310,13 +366,16 @@ $("#fVoice").addEventListener("change", async (ev) => {
   try {
     const fd = new FormData();
     fd.append("file", file);
-    const res = await fetch("/api/v1/asr", { method: "POST", body: fd });
+    const sp = $("#fSpeakers").value;
+    const res = await fetch(`/api/v1/asr${sp ? `?speakers=${sp}` : ""}`, { method: "POST", body: fd });
     const body = await res.json();
     if (body.code !== 0) throw new Error(body.message || "转写失败");
     const d = body.data;
     $("#fContent").value = d.text;
     $("#fContent").dispatchEvent(new Event("input", { bubbles: true }));
-    voiceMsg(`已转写 ${d.duration_s || "?"} 秒音频（模型 ${d.model}），可直接改文字再创建`);
+    renderSpkMap();
+    const n = d.speaker_count || speakerNumbers(d.text).length;
+    voiceMsg(`已转写 ${d.duration_s || "?"} 秒音频（模型 ${d.model}，识别到 ${n} 个发言人），把编号填上人名再创建`);
   } catch (e) {
     voiceMsg(e.message, true);
   } finally {

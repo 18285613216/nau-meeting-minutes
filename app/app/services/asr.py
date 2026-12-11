@@ -68,7 +68,7 @@ def warmup() -> tuple[bool, str]:
         return False, str(exc)
 
 
-def transcribe(path: Path, language: str | None = "zh") -> dict:
+def transcribe(path: Path, language: str | None = "zh", speakers: int | None = None) -> dict:
     """转写整段音频。返回纯文本、分段、耗时——分段是后面做"按段溯源"的基础。"""
     model = _get_model()
     t0 = time.perf_counter()
@@ -87,9 +87,28 @@ def transcribe(path: Path, language: str | None = "zh") -> dict:
         ]
     except Exception as exc:
         raise AsrError(f"转写失败：{type(exc).__name__}: {exc}") from exc
+    # 说话人编号（失败自动退化成单人，不影响出稿）
+    from app.services import diarize
+
+    units = items
+    try:
+        chunks = diarize.speech_chunks(diarize.load_pcm(path))
+        if len(chunks) >= 2:
+            merged = diarize.utterances_from_segments(items, chunks)
+            if len(merged) >= 2:
+                units = merged
+    except Exception:  # noqa: BLE001 - 切句失败就用 whisper 原分段
+        units = items
+    result = diarize.assign_speakers(units, path, k_hint=speakers)
+    items = result["segments"]
+    numbered = diarize.format_numbered(items)
+    plain = "".join(i["text"] for i in items)
     cost_ms = int((time.perf_counter() - t0) * 1000)
     return {
-        "text": "".join(i["text"] for i in items),
+        "text": numbered,
+        "plain_text": plain,
+        "speaker_count": result.get("speaker_count"),
+        "speaker_method": result.get("method"),
         "segments": items,
         "language": getattr(info, "language", language),
         "duration_s": round(getattr(info, "duration", 0.0) or 0.0, 2),

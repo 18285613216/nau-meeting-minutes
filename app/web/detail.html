@@ -37,6 +37,25 @@
 
   <div class="grid-2">
     <div class="main-col">
+      <section class="panel hidden" id="audioCard">
+        <div class="panel-head">
+          <h3>会议音频</h3>
+          <span class="tiny muted" id="audioName"></span>
+        </div>
+        <div class="audio-row">
+          <button class="audio-play" id="audioPlay" aria-label="播放/暂停">▶</button>
+          <div class="audio-main">
+            <div class="audio-bar" id="audioBar"><i id="audioFill"></i></div>
+            <div class="row small muted" style="margin-top:4px">
+              <span id="audioTime">0:00 / 0:00</span>
+              <div class="spacer"></div>
+              <span class="tiny muted">点击进度条可跳转；录音只在本机，不会上传到模型</span>
+            </div>
+          </div>
+        </div>
+        <audio id="audioEl" preload="metadata"></audio>
+      </section>
+
       <section class="panel">
         <div class="panel-head">
           <h3>会议摘要</h3>
@@ -257,6 +276,7 @@ function render(d) {
   bindItems();
   renderTranscript(d);
   loadTranscripts();
+  loadAudio();
 }
 
 function renderTranscript(d) {
@@ -528,6 +548,7 @@ async function openProof() {
       </div>
       <div class="proof-pane">
         <div class="tiny muted">修正后的文字（保存后替换逐字稿，需再点「重新整理」）</div>
+        <div id="proofSpk" class="spkmap"></div>
         <textarea id="proofText" rows="14">${esc(t.content || "")}</textarea>
       </div>
     </div>`,
@@ -544,6 +565,82 @@ async function openProof() {
       toast(`已保存第 ${r.revision_no} 版校对稿（原 ASR 文本已留底），点「重新整理」按新文字重新提取`);
     },
   });
+  renderSpkMap($("#proofSpk"), $("#proofText"));
+}
+
+// ---- 发言人映射：把 "1：…" 的编号换成人名（只在页面上替换文本，保存走原有接口）
+function speakerNumbers(text) {
+  const out = new Set();
+  String(text || "").split(/\r?\n/).forEach((line) => {
+    const m = line.match(/^\s*(\d+)\s*[：:]/);
+    if (m) out.add(m[1]);
+  });
+  return [...out].sort((a, b) => Number(a) - Number(b));
+}
+
+function renderSpkMap(box, textarea) {
+  if (!box) return;
+  const nums = speakerNumbers(textarea.value);
+  if (nums.length < 2) { box.innerHTML = ""; box.classList.add("hidden"); return; }
+  box.classList.remove("hidden");
+  box.innerHTML = `<div class="tiny muted" style="margin-bottom:6px">发言人映射：把编号填成人名（留空保留编号）</div>` +
+    nums.map((n) => `<span class="spk"><b>${n}</b><input data-spk="${n}" placeholder="人名"></span>`).join("") +
+    `<button type="button" class="btn ghost small" id="spkApply">应用映射</button>`;
+}
+
+document.addEventListener("click", (e) => {
+  if (e.target.id !== "spkApply") return;
+  const box = e.target.closest(".spkmap");
+  const textarea = document.querySelector(".modal-card textarea#proofText");
+  if (!box || !textarea) return;
+  const map = {};
+  box.querySelectorAll("input[data-spk]").forEach((i) => {
+    const v = i.value.trim();
+    if (v) map[i.dataset.spk] = v;
+  });
+  let n = 0;
+  textarea.value = textarea.value.split(/\r?\n/).map((line) => {
+    const m = line.match(/^(\s*)(\d+)(\s*[：:])/);
+    if (m && map[m[2]]) { n += 1; return `${m[1]}${map[m[2]]}${m[3]}${line.slice(m[0].length)}`; }
+    return line;
+  }).join("\n");
+  box.classList.add("hidden");
+  toast(`已把 ${n} 行编号替换成人名，记得点「保存校对」`);
+});
+
+// ---- 会议音频：播放 / 暂停 / 进度条
+async function loadAudio() {
+  const card = $("#audioCard");
+  if (!card) return;
+  let list = [];
+  try {
+    list = await api(`/api/v1/meetings/${id}/audio`);
+  } catch (e) { list = []; }
+  if (!list || !list.length) { card.classList.add("hidden"); return; }
+  const a = list[list.length - 1];
+  card.classList.remove("hidden");
+  $("#audioName").textContent = `${a.filename}（${a.created_at}）`;
+  const el = $("#audioEl");
+  el.src = a.url;
+  $("#audioPlay").onclick = () => {
+    if (el.paused) { el.play(); } else { el.pause(); }
+  };
+  el.onplay = () => { $("#audioPlay").textContent = "⏸"; };
+  el.onpause = () => { $("#audioPlay").textContent = "▶"; };
+  const fmt = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
+  const paint = () => {
+    const d = el.duration || 0;
+    $("#audioTime").textContent = `${fmt(el.currentTime || 0)} / ${d ? fmt(d) : "0:00"}`;
+    $("#audioFill").style.width = d ? `${(el.currentTime / d) * 100}%` : "0%";
+  };
+  el.onloadedmetadata = paint;
+  el.ontimeupdate = paint;
+  $("#audioBar").onclick = (e) => {
+    const d = el.duration || 0;
+    if (!d) return;
+    const r = e.currentTarget.getBoundingClientRect();
+    el.currentTime = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) * d;
+  };
 }
 
 function toast(msg) {

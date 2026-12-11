@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, File, Query, Response, UploadFile
+from fastapi.responses import FileResponse
 from urllib.parse import quote
 
 from pydantic import BaseModel, Field
@@ -156,11 +157,29 @@ def correct_transcript(meeting_id: int, transcript_id: int, body: TranscriptCorr
 
 @router.post("/meetings/{meeting_id}/audio", status_code=201, summary="上传录音并转写（保存音频 + 生成新版逐字稿）")
 def upload_audio(meeting_id: int, file: UploadFile = File(...), language: str = Query("zh"),
+                 speakers: int | None = Query(None, ge=1, le=8),
                  db: Session = Depends(get_db)):
     data = file.file.read(svc.AUDIO_MAX_BYTES + 1)
     if len(data) > svc.AUDIO_MAX_BYTES:
         raise ApiError("AUDIO_TOO_LARGE", "音频超过 25MB，请压缩或只上传片段", 413)
-    return ok(svc.attach_audio(db, meeting_id, file.filename or "audio", data, language=language))
+    return ok(svc.attach_audio(db, meeting_id, file.filename or "audio", data, language=language, speakers=speakers))
+
+
+@router.get("/meetings/{meeting_id}/audio", summary="会议音频列表（详情页播放）")
+def list_audio(meeting_id: int, db: Session = Depends(get_db)):
+    return ok(svc.list_audio(db, meeting_id))
+
+
+@router.get("/meetings/{meeting_id}/audio/{audio_id}/file", summary="播放/下载会议音频")
+def audio_file(meeting_id: int, audio_id: int, download: bool = Query(False, description="true 则按附件下载"),
+               db: Session = Depends(get_db)):
+    path, filename = svc.audio_file(db, meeting_id, audio_id)
+    return FileResponse(
+        path,
+        media_type="application/octet-stream",
+        filename=filename,
+        content_disposition_type="attachment" if download else "inline",
+    )
 
 
 @router.get("/meetings/{meeting_id}/transcripts", summary="逐字稿版本列表（第 1 版手打 / 第 2 版语音 …）")

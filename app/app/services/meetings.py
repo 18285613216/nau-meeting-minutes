@@ -219,6 +219,8 @@ def clean_speakers(names: list[str]) -> list[str]:
             continue
         if _NON_NAME.search(name) or len(name) > 10:
             continue
+        if name.isdigit():  # 语音逐字稿的"1：2：3："是待映射编号，不是人名
+            continue
         out.append(name)
     return out
 
@@ -1101,7 +1103,41 @@ def _replace_document(db: Session, meeting: Meeting, content: str) -> None:
                               char_start=seg.char_start, char_end=seg.char_end))
 
 
-def attach_audio(db: Session, meeting_id: int, filename: str, data: bytes, language: str = "zh") -> dict:
+def list_audio(db: Session, meeting_id: int) -> list[dict]:
+    """某场会议的音频列表（详情页播放用）。"""
+    meeting = db.get(Meeting, meeting_id)
+    if not meeting or meeting.deleted:
+        raise NotFound("会议")
+    rows = db.scalars(
+        select(MeetingAudio).where(MeetingAudio.meeting_id == meeting_id).order_by(MeetingAudio.created_at)
+    ).all()
+    return [
+        {
+            "id": a.id,
+            "filename": a.original_name,
+            "size_bytes": a.size_bytes,
+            "duration_s": round((a.duration_ms or 0) / 1000, 1),
+            "status": a.status,
+            "created_at": a.created_at.strftime("%Y-%m-%d %H:%M"),
+            "url": f"/api/v1/meetings/{meeting_id}/audio/{a.id}/file",
+        }
+        for a in rows
+    ]
+
+
+def audio_file(db: Session, meeting_id: int, audio_id: int) -> tuple[Path, str]:
+    """返回 (磁盘路径, 原始文件名)，路径必须在这台机器的数据目录里。"""
+    row = db.get(MeetingAudio, audio_id)
+    if not row or row.meeting_id != meeting_id:
+        raise NotFound("音频")
+    path = Path(row.stored_path)
+    if not path.exists():
+        raise ApiError("AUDIO_MISSING", "音频文件不在服务器上（可能已被清理）", 404)
+    return path, row.original_name or path.name
+
+
+def attach_audio(db: Session, meeting_id: int, filename: str, data: bytes, language: str = "zh",
+                 speakers: int | None = None) -> dict:
     """保存音频 → 本地转写 → 存一版逐字稿 → 同步到会议原文。
 
     失败不糟蹋东西：转写失败只把音频标 FAILED，原有逐字稿和整理结果都不动。
@@ -1129,7 +1165,7 @@ def attach_audio(db: Session, meeting_id: int, filename: str, data: bytes, langu
     db.add(audio)
     db.flush()
     try:
-        result = asr.transcribe(stored, language=language)
+        result = asr.transcribe(stored, language=language, speakers=speakers)
     except asr.AsrError as exc:
         audio.status = "FAILED"
         db.commit()
@@ -1160,6 +1196,7 @@ def attach_audio(db: Session, meeting_id: int, filename: str, data: bytes, langu
         "duration_s": result.get("duration_s"),
         "model": result.get("model"),
         "cost_ms": result.get("cost_ms"),
+        "speaker_count": result.get("speaker_count"),
     }
 
 

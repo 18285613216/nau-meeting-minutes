@@ -32,6 +32,7 @@ async def asr_status():
 async def transcribe(
     file: UploadFile = File(..., description="mp3/wav/m4a 等，≤25MB"),
     language: str = Query("zh", description="语言代码，留空自动识别"),
+    speakers: int | None = Query(None, ge=1, le=8, description="会议里有几个发言人（不填自动猜）"),
 ):
     name = file.filename or "audio"
     suffix = Path(name).suffix.lower()
@@ -52,7 +53,7 @@ async def transcribe(
                 out.write(chunk)
         if size == 0:
             return fail(400, "音频是空的，请重新录制或换一个文件")
-        result = asr.transcribe(tmp, language=language or None)
+        result = asr.transcribe(tmp, language=language or None, speakers=speakers)
         result["file"] = name
         result["upload_ms"] = int((time.perf_counter() - t0) * 1000)
         return ok(result)

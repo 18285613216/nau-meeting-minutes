@@ -12,7 +12,7 @@ from app.config import settings
 from app.services.provider.base import AnalysisResult, BaseProvider, ProviderError
 from app.services.segmenter import Segment
 
-PROMPT_VERSION = "v3"
+PROMPT_VERSION = "v4"
 
 SYSTEM_PROMPT = """你是会议纪要助手，只能依据给定的会议逐字稿整理，绝不能编造逐字稿里没有的信息。
 
@@ -39,7 +39,8 @@ SYSTEM_PROMPT = """你是会议纪要助手，只能依据给定的会议逐字�
 2. 任务（ACTION）分两种：①会上有人认领或被点名指派（"你负责""我来弄""陈晨你来"）；②明确说了某件具体事需要做，但没定谁做（"设备得提前测一下"），记 ACTION，owner_name 填 null。只是顺带叙述别人将来会做的日常安排（"手册行政会发群里""他们会通知"），不算任务，可归入结论或忽略；泛泛说"要安排人"而没落到具体动作的，算 QUESTION。
 3. owner_name / due_date 原文没写就填 null，禁止推测或指定。状态跟着给清楚：原文说死了 → "CONFIRMED"；相对或模糊（"下周""周四晚上""回头""尽快"）→ "RELATIVE"；原文明确说"还没定/谁来负责没定/再商量" → 值填 null、状态填 "TBD"；原文完全没提 → 状态填 null。
 4. quote 必须能在逐字稿中逐字找到，优先整句；找不到就别输出这条。
-5. 每条结论/问题/任务分别最多 8 条，按原文顺序。"""
+5. 每条结论/问题/任务分别最多 8 条，按原文顺序。
+6. 逐字稿行首的 "1：/2：/3：" 是还没映射成人名的发言人编号。不要把数字当人名写进 owner_name，也不要凭空把它换成姓名；这种情况下负责人按"未确定"处理（owner_name 写 null）。"""
 
 
 def _field_status(raw: object, value: object) -> str | None:
