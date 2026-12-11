@@ -1,7 +1,9 @@
 """会议接口：新建 / 列表 / 详情 / 分析 / 条目原文。"""
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Response
+from urllib.parse import quote
+
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
@@ -58,6 +60,31 @@ def get_meeting(meeting_id: int, db: Session = Depends(get_db)):
 def analyze(meeting_id: int, force: bool = Query(False, description="true=忽略缓存重新分析"), db: Session = Depends(get_db)):
     data = svc.analyze_meeting(db, meeting_id, force=force)
     return ok(data, message="整理完成" + ("（mock 规则引擎，未接真实模型）" if data["analysis"]["is_mock"] else ""))
+
+
+class SummaryUpdate(BaseModel):
+    summary: str = Field("", description="人工修改后的会议摘要")
+
+
+@router.patch("/meetings/{meeting_id}/summary", summary="改摘要（人工编辑）")
+def update_summary(meeting_id: int, payload: SummaryUpdate, db: Session = Depends(get_db)):
+    return ok(svc.update_summary(db, meeting_id, payload.summary), message="摘要已更新")
+
+
+@router.post("/meetings/{meeting_id}/save", summary="保存整理结果（清掉未保存标记）")
+def save_minutes(meeting_id: int, db: Session = Depends(get_db)):
+    return ok(svc.save_minutes(db, meeting_id), message="已保存")
+
+
+@router.get("/meetings/{meeting_id}/export", summary="导出 Markdown（只导已保存内容）")
+def export_minutes(meeting_id: int, db: Session = Depends(get_db)):
+    filename, body = svc.export_markdown(db, meeting_id)
+    quoted = quote(filename)
+    return Response(
+        content=body,
+        media_type="text/markdown; charset=utf-8",
+        headers={"Content-Disposition": f"attachment; filename=minutes.md; filename*=UTF-8''{quoted}"},
+    )
 
 
 @router.get("/meetings/{meeting_id}/minutes", summary="只取纪要头 + 条目")

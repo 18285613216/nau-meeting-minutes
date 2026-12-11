@@ -58,6 +58,8 @@ def main() -> None:
                 counts = {k: len(v) for k, v in result["items"].items()}
                 print(f"  整理完成：{counts}，溯源 {result['analysis']['trace_ok']} OK / "
                       f"{result['analysis']['trace_partial']} PARTIAL / {result['analysis']['trace_unverified']} UNVERIFIED")
+                # 演示数据先保存一次：页面打开是"已保存"，方便对比"改了就变未保存"
+                svc.save_minutes(db, meeting_id)
     finally:
         db.close()
 

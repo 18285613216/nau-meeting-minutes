@@ -110,9 +110,10 @@ D:\NAU-AI-Camp\
 | 逐字稿四类结果整理 | ✅（mock 规则版） | 摘要 / 已确定结论 / 待确认问题 / 任务；接 Key 后自动换真模型 |
 | 原文溯源定位 | ✅ | 每条结果带 quote + 句子编号 + 字符区间；核对面板可点回原文高亮 |
 | 结果置信与不编造 | ✅ | 负责人/时间缺失留空显示"待确认"，不猜 |
-| 人工修改 / 保存 / 导出 | ⬜ D2 | T1 核心，下一步 |
-| 多材料问答 | ⬜ T2 | 进阶题 |
-| 导出与未保存提醒 | ⬜ D2 | |
+| 人工修改（结论/问题/任务/摘要） | ✅ | 行内编辑；改过标「已人工修改」，操作进 audit_log |
+| 保存 + 未保存提醒 | ✅ | 顶部「未保存」角标；刷新/关闭页面前拦截；保存后才算交付内容 |
+| 导出 Markdown | ✅ | `GET /api/v1/meetings/{id}/export`，带负责人/截止时间/原文出处；有未保存修改时先提醒 |
+| 多材料问答 | ⬜ T2 | 进阶题，下一步 |
 
 ### 现在就能试的三步
 
@@ -128,7 +129,10 @@ http://127.0.0.1:8000/            # 会议列表
 http://127.0.0.1:8000/detail.html?id=1   # 整理结果 + 原文回跳
 ```
 
-接口一览：`POST/GET /api/v1/meetings`、`GET /api/v1/meetings/{id}`、`POST /api/v1/meetings/{id}/analyze`、`GET /api/v1/meetings/{id}/minutes`、`GET /api/v1/items/{id}/source`、`POST/GET /api/v1/projects`、`POST /api/v1/asr`。
+接口一览：`POST/GET /api/v1/meetings`、`GET /api/v1/meetings/{id}`、`POST /api/v1/meetings/{id}/analyze`、
+`PATCH /api/v1/items/{id}`（改条目）、`PATCH /api/v1/meetings/{id}/summary`（改摘要）、
+`POST /api/v1/meetings/{id}/save`（保存）、`GET /api/v1/meetings/{id}/export`（导出 Markdown）、
+`GET /api/v1/meetings/{id}/minutes`、`GET /api/v1/items/{id}/source`、`POST/GET /api/v1/projects`、`POST /api/v1/asr`。
 
 ---
 

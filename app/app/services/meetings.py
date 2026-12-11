@@ -287,6 +287,9 @@ def _build_result(db: Session, meeting: Meeting, analysis: MeetingAnalysis) -> d
             "summary": minutes.summary if minutes else "",
             "revision_no": minutes.revision_no if minutes else 0,
             "model": minutes.model if minutes else "",
+            "saved_at": minutes.saved_at.isoformat() if minutes and minutes.saved_at else None,
+            "updated_at": minutes.updated_at.isoformat() if minutes else None,
+            "dirty": bool(minutes and (minutes.dirty or minutes.saved_at is None)),
         },
         "items": grouped,
         "items_flat": [_item_dict(i) for i in items],
@@ -423,3 +426,134 @@ def get_item_source(db: Session, item_id: int) -> dict:
 def add_audit(db: Session, biz_type: str, biz_id: int, action: str, detail: dict) -> None:
     db.add(AuditLog(biz_type=biz_type, biz_id=biz_id, action=action, detail=detail))
     db.commit()
+
+
+# ---------------------------------------------------------------- D2：人工修改 / 保存 / 导出
+ITEM_FIELDS = {"item_type", "title", "content", "owner_name", "due_date", "owner_status", "due_date_status"}
+ITEM_TYPES = {"CONCLUSION", "QUESTION", "ACTION"}
+
+
+def _minutes_of_meeting(db: Session, meeting_id: int) -> Minutes:
+    minutes = db.scalar(
+        select(Minutes).where(Minutes.meeting_id == meeting_id).order_by(Minutes.revision_no.desc())
+    )
+    if not minutes:
+        raise ApiError("NO_MINUTES", "这场会议还没有整理结果，先点重新整理", 400)
+    return minutes
+
+
+def _touch(minutes: Minutes) -> None:
+    """改内容就把 minutes 标脏，前端据此显示"未保存"。"""
+    minutes.updated_at = _now()
+    minutes.dirty = True
+
+
+def update_item(db: Session, item_id: int, payload: dict) -> dict:
+    item = db.get(MinutesItem, item_id)
+    if not item:
+        raise NotFound("条目")
+    minutes = db.get(Minutes, item.minutes_id)
+    if not minutes:
+        raise NotFound("纪要")
+    changed: dict = {}
+    for key, value in payload.items():
+        if key not in ITEM_FIELDS or value is None:
+            continue
+        if key == "item_type" and value not in ITEM_TYPES:
+            raise ApiError("BAD_ITEM_TYPE", "类型只能是 CONCLUSION / QUESTION / ACTION", 400)
+        if key == "title":
+            value = str(value).strip()
+            if not value:
+                raise ApiError("EMPTY_TITLE", "内容不能为空（要删就点删除）", 400)
+            if len(value) > 500:
+                raise ApiError("TOO_LONG", "单条内容最多 500 字", 400)
+        old = getattr(item, key)
+        if old != value:
+            changed[key] = {"old": old, "new": value}
+            setattr(item, key, value)
+    if not changed:
+        return _item_dict(item)
+    if "owner_name" in changed:
+        item.owner_status = "CONFIRMED" if item.owner_name else "UNKNOWN"
+    if "due_date" in changed:
+        item.due_date_status = "CONFIRMED" if item.due_date else "UNKNOWN"
+    item.origin = "MANUAL"
+    item.edited = True
+    item.updated_at = _now()
+    _touch(minutes)
+    add_audit(db, "MINUTES_ITEM", item.id, "UPDATE", {"changed": changed})
+    db.commit()
+    db.refresh(item)
+    return {**_item_dict(item), "minutes": {"id": minutes.id, "dirty": True, "updated_at": minutes.updated_at.isoformat()}}
+
+
+def update_summary(db: Session, meeting_id: int, summary: str) -> dict:
+    minutes = _minutes_of_meeting(db, meeting_id)
+    summary = (summary or "").strip()
+    if len(summary) > 2000:
+        raise ApiError("TOO_LONG", "摘要最多 2000 字", 400)
+    if minutes.summary != summary:
+        old = minutes.summary
+        minutes.summary = summary
+        minutes.origin = "MANUAL"
+        _touch(minutes)
+        add_audit(db, "MINUTES", minutes.id, "UPDATE_SUMMARY", {"old": old[:200], "new": summary[:200]})
+        db.commit()
+    return {"summary": minutes.summary, "dirty": True}
+
+
+def save_minutes(db: Session, meeting_id: int) -> dict:
+    minutes = _minutes_of_meeting(db, meeting_id)
+    minutes.saved_at = _now()
+    minutes.dirty = False
+    add_audit(db, "MINUTES", minutes.id, "SAVE", {"saved_at": minutes.saved_at.isoformat()})
+    db.commit()
+    return {
+        "minutes_id": minutes.id,
+        "saved_at": minutes.saved_at.isoformat(),
+        "dirty": False,
+        "message": "已保存",
+    }
+
+
+def export_markdown(db: Session, meeting_id: int) -> tuple[str, str]:
+    detail = get_detail(db, meeting_id)
+    meeting = detail["meeting"]
+    minutes = detail["minutes"]
+    items = detail["items"]
+    lines = [f"# 会议纪要：{meeting['title']}", ""]
+    meta = []
+    if meeting.get("meeting_date"):
+        meta.append(f"会议时间：{meeting['meeting_date']}")
+    if meeting.get("participants"):
+        meta.append("参会人：" + "、".join(meeting["participants"]))
+    if minutes.get("saved_at"):
+        meta.append(f"保存时间：{minutes['saved_at'][:19].replace('T', ' ')}")
+    if meta:
+        lines += ["> " + "　｜　".join(meta), ""]
+    lines += ["## 摘要", "", minutes.get("summary") or "（空）", ""]
+    sections = (("conclusions", "已确定结论"), ("questions", "待确认问题"), ("actions", "任务清单"))
+    for key, title in sections:
+        lines += [f"## {title}", ""]
+        rows = items.get(key) or []
+        if not rows:
+            lines += ["（无）", ""]
+            continue
+        for i, it in enumerate(rows, 1):
+            head = it["title"]
+            extra = []
+            if key == "actions":
+                extra.append("负责人：" + (it.get("owner_name") or "待确认"))
+                extra.append("截止：" + (it.get("due_date") or "待确认"))
+            if extra:
+                head += "（" + "，".join(extra) + "）"
+            lines.append(f"{i}. {head}")
+            if it.get("quote"):
+                status = "" if it.get("trace_status") == "OK" else f"（溯源 {it.get('trace_status')}）"
+                lines.append(f"   - 原文：{it['quote']}{status}")
+            if it.get("origin") == "MANUAL" and it.get("edited"):
+                lines.append("   - 备注：人工核对修改")
+        lines.append("")
+    lines += ["---", "", "由会议纪要助手生成；人工修改处以【人工核对修改】标注。", ""]
+    filename = f"会议纪要_{meeting['id']}_{meeting['title']}.md"
+    return filename, "\n".join(lines)

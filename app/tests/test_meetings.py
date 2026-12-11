@@ -138,3 +138,68 @@ def test_mock_does_not_invent_owner_or_due():
         assert item.quote and item.quote_seg_key
         doc = db.query(MeetingDocument).filter(MeetingDocument.meeting_id == mid).first()
         assert item.quote in doc.content
+
+
+# ---------------------------------------------------------------- D2：修改 / 保存 / 导出
+def _analyzed(c: TestClient, title: str) -> dict:
+    mid = c.post("/api/v1/meetings", json={"title": title, "content": CONTENT}).json()["data"]["id"]
+    c.post(f"/api/v1/meetings/{mid}/analyze")
+    return c.get(f"/api/v1/meetings/{mid}").json()["data"]
+
+
+def test_edit_item_then_persist():
+    with _client() as c:
+        d = _analyzed(c, "改条目")
+        item = d["items_flat"][0]
+        r = c.patch(f"/api/v1/items/{item['id']}", json={"title": "人工改过的内容"})
+        assert r.status_code == 200 and r.json()["code"] == 0
+        d2 = c.get(f"/api/v1/meetings/{d['meeting']['id']}").json()["data"]
+        saved = next(i for i in d2["items_flat"] if i["id"] == item["id"])
+        assert saved["title"] == "人工改过的内容"
+        assert saved["origin"] == "MANUAL" and saved["edited"] is True
+        assert d2["minutes"]["dirty"] is True
+
+
+def test_edit_action_owner_sets_status():
+    with _client() as c:
+        d = _analyzed(c, "改任务负责人")
+        action = next(i for i in d["items_flat"] if i["item_type"] == "ACTION")
+        r = c.patch(f"/api/v1/items/{action['id']}", json={"owner_name": "李航", "due_date": "12月3日"})
+        data = r.json()["data"]
+        assert data["owner_status"] == "CONFIRMED" and data["due_date_status"] == "CONFIRMED"
+
+
+def test_empty_title_rejected():
+    with _client() as c:
+        d = _analyzed(c, "空标题")
+        item = d["items_flat"][0]
+        r = c.patch(f"/api/v1/items/{item['id']}", json={"title": "   "})
+        assert r.status_code == 400 and r.json()["message"].startswith("内容不能为空")
+
+
+def test_save_clears_dirty_and_export_contains_content():
+    with _client() as c:
+        d = _analyzed(c, "保存导出")
+        item = d["items_flat"][0]
+        c.patch(f"/api/v1/items/{item['id']}", json={"title": "导出的内容应包含这句"})
+        assert c.post(f"/api/v1/meetings/{d['meeting']['id']}/save").json()["data"]["dirty"] is False
+        d2 = c.get(f"/api/v1/meetings/{d['meeting']['id']}").json()["data"]
+        assert d2["minutes"]["dirty"] is False and d2["minutes"]["saved_at"]
+        r = c.get(f"/api/v1/meetings/{d['meeting']['id']}/export")
+        assert r.status_code == 200 and "text/markdown" in r.headers["content-type"]
+        assert "导出的内容应包含这句" in r.text and "会议纪要" in r.text
+
+
+def test_update_summary():
+    with _client() as c:
+        d = _analyzed(c, "改摘要")
+        mid = d["meeting"]["id"]
+        r = c.patch(f"/api/v1/meetings/{mid}/summary", json={"summary": "我手写的摘要"})
+        assert r.json()["data"]["summary"] == "我手写的摘要"
+        assert "我手写的摘要" in c.get(f"/api/v1/meetings/{mid}/export").text
+
+
+def test_edit_unknown_item_404():
+    with _client() as c:
+        r = c.patch("/api/v1/items/99999", json={"title": "x"})
+        assert r.status_code == 404 and r.json()["code"] == "NOT_FOUND"

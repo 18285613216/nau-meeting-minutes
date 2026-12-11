@@ -156,6 +156,8 @@ class Minutes(TimestampMixin, Base):
     prompt_version: Mapped[str] = mapped_column(String(20), default="v1")
     model: Mapped[str] = mapped_column(String(80), default="")
     origin: Mapped[str] = mapped_column(String(10), default="AI")
+    saved_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    dirty: Mapped[bool] = mapped_column(Boolean, default=True)
 
 
 class MinutesItem(TimestampMixin, Base):

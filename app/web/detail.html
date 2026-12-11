@@ -11,9 +11,12 @@
   <div class="wrap">
     <a class="logo" href="/">会议<span>纪要</span>助手</a>
     <span class="badge gray small" id="modeBadge">…</span>
+    <span class="badge danger small hidden" id="dirtyBadge">未保存</span>
     <div class="spacer"></div>
     <a class="btn ghost" href="/">← 返回列表</a>
-    <button class="btn" id="btnReanalyze">重新整理</button>
+    <button class="btn ghost" id="btnExport">导出</button>
+    <button class="btn ghost" id="btnReanalyze">重新整理</button>
+    <button class="btn" id="btnSave">保存</button>
   </div>
 </header>
 
@@ -31,8 +34,19 @@
   <div class="grid-2">
     <div>
       <div class="card summary" id="summaryCard">
-        <div class="muted small" style="margin-bottom:4px">会议摘要</div>
+        <div class="row">
+          <div class="muted small">会议摘要</div>
+          <div class="spacer"></div>
+          <button class="btn ghost small" id="btnEditSummary">编辑</button>
+        </div>
         <div id="summary">还没有整理结果。点右上角“重新整理”。</div>
+        <div id="summaryEdit" class="hidden" style="margin-top:8px">
+          <textarea id="summaryInput" rows="5" style="width:100%;box-sizing:border-box"></textarea>
+          <div class="row" style="margin-top:8px;justify-content:flex-end">
+            <button class="btn ghost small" id="btnCancelSummary">取消</button>
+            <button class="btn small" id="btnSaveSummary">确定</button>
+          </div>
+        </div>
       </div>
 
       <div class="section">
@@ -72,6 +86,19 @@
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const id = new URLSearchParams(location.search).get("id");
+let dirty = false;
+let DATA = null;
+
+function setDirty(on) {
+  dirty = on;
+  $("#dirtyBadge").classList.toggle("hidden", !on);
+  document.title = `${DATA?.meeting?.title || "会议详情"}${on ? " *" : ""} · 会议纪要助手`;
+}
+window.addEventListener("beforeunload", (e) => {
+  if (!dirty) return;
+  e.preventDefault();
+  e.returnValue = "有修改还没保存，确定离开吗？";
+});
 
 async function api(path, opt = {}) {
   const res = await fetch(path, { headers: { "Content-Type": "application/json" }, ...opt });
@@ -89,6 +116,8 @@ function itemHtml(it) {
   const t = it.trace_status || "UNVERIFIED";
   const owner = it.owner_name ? `<span class="chip a">${esc(it.owner_name)}</span>` : `<span class="chip">负责人待确认</span>`;
   const due = it.due_date ? `<span class="chip q">${esc(it.due_date)}</span>` : `<span class="chip">时间待确认</span>`;
+  const traceBadge = t === "OK" ? "" : `<span class="badge ${TRACE_CLS[t]}">${TRACE_TEXT[t]}</span>`;
+  const editedBadge = it.edited ? '<span class="badge gray">已人工修改</span>' : "";
   return `
     <div class="item" data-id="${it.id}">
       <div class="line1">
@@ -98,8 +127,8 @@ function itemHtml(it) {
           <div class="meta">
             <span class="chip">${TYPE_LABEL[it.item_type] || it.item_type}</span>
             ${it.item_type === "ACTION" ? owner + due : ""}
-            <span class="badge ${TRACE_CLS[t]}">${TRACE_TEXT[t]}</span>
-            ${it.edited ? '<span class="badge gray">已人工修改</span>' : ""}
+            ${traceBadge}${editedBadge}
+            <button class="btn ghost small btn-edit" data-id="${it.id}">编辑</button>
           </div>
           ${it.quote ? `<div class="q">“${esc(it.quote)}”</div>` : ""}
         </div>
@@ -107,7 +136,35 @@ function itemHtml(it) {
     </div>`;
 }
 
+function editFormHtml(it) {
+  const owner = it.item_type === "ACTION"
+    ? `<label class="tiny muted">负责人 <input data-f="owner_name" value="${esc(it.owner_name || "")}" placeholder="留空=待确认" /></label>
+       <label class="tiny muted">截止时间 <input data-f="due_date" value="${esc(it.due_date || "")}" placeholder="留空=待确认" /></label>` : "";
+  return `
+    <div class="item editing" data-id="${it.id}">
+      <div class="line1">
+        <span class="dot gray"></span>
+        <div class="body">
+          <textarea data-f="title" rows="2" style="width:100%;box-sizing:border-box">${esc(it.title)}</textarea>
+          <div class="meta" style="margin-top:6px;display:flex;gap:12px;flex-wrap:wrap">
+            <label class="tiny muted">类型
+              <select data-f="item_type">
+                ${["CONCLUSION", "QUESTION", "ACTION"].map((k) => `<option value="${k}" ${it.item_type === k ? "selected" : ""}>${TYPE_LABEL[k]}</option>`).join("")}
+              </select>
+            </label>
+            ${owner}
+          </div>
+          <div class="row" style="margin-top:8px;justify-content:flex-end">
+            <button class="btn ghost small btn-cancel" data-id="${it.id}">取消</button>
+            <button class="btn small btn-save-item" data-id="${it.id}">确定</button>
+          </div>
+        </div>
+      </div>
+    </div>`;
+}
+
 function render(d) {
+  DATA = d;
   const m = d.meeting;
   document.title = `${m.title} · 会议纪要助手`;
   $("#title").textContent = m.title;
@@ -126,7 +183,8 @@ function render(d) {
     <div class="stat"><b>${a.trace_partial ?? 0}</b> 条部分匹配</div>
     <div class="stat"><b>${a.trace_unverified ?? 0}</b> 条需人工核对</div>
     <div class="stat">耗时 <b>${a.cost_ms ?? 0}</b> ms</div>
-    <div class="stat">纪要版本 <b>v${d.minutes?.revision_no ?? 0}</b></div>` : "";
+    <div class="stat">纪要版本 <b>v${d.minutes?.revision_no ?? 0}</b></div>
+    <div class="stat">${d.minutes?.saved_at ? "已保存 " + esc(d.minutes.saved_at.slice(11, 19)) : "尚未保存"}</div>` : "";
 
   $("#summary").textContent = d.minutes?.summary || "还没有整理结果。点右上角“重新整理”。";
   const items = d.items || { conclusions: [], questions: [], actions: [] };
@@ -136,9 +194,52 @@ function render(d) {
   $("#conclusions").innerHTML = items.conclusions.map(itemHtml).join("") || '<div class="empty">这次没有已确定的结论</div>';
   $("#questions").innerHTML = items.questions.map(itemHtml).join("") || '<div class="empty">没有待确认事项</div>';
   $("#actions").innerHTML = items.actions.map(itemHtml).join("") || '<div class="empty">没有提取到任务</div>';
-
-  document.querySelectorAll(".item").forEach((el) => el.addEventListener("click", () => showSource(el)));
+  setDirty(Boolean(d.minutes?.dirty));
+  bindItems();
   $("#fullText").textContent = d.content || "";
+}
+
+function bindItems() {
+  document.querySelectorAll(".item:not(.editing)").forEach((el) => {
+    el.addEventListener("click", (e) => {
+      if (e.target.closest(".btn-edit")) return;
+      showSource(el);
+    });
+  });
+  document.querySelectorAll(".btn-edit").forEach((b) => b.addEventListener("click", () => openEdit(b.dataset.id)));
+  document.querySelectorAll(".btn-cancel").forEach((b) => b.addEventListener("click", reload));
+  document.querySelectorAll(".btn-save-item").forEach((b) => b.addEventListener("click", () => saveItem(b.dataset.id)));
+}
+
+function findItem(itemId) {
+  const all = (DATA.items?.conclusions || []).concat(DATA.items?.questions || [], DATA.items?.actions || []);
+  return all.find((x) => String(x.id) === String(itemId));
+}
+
+function openEdit(itemId) {
+  const it = findItem(itemId);
+  if (!it) return;
+  const el = document.querySelector(`.item[data-id="${itemId}"]`);
+  el.outerHTML = editFormHtml(it);
+  bindItems();
+}
+
+async function saveItem(itemId) {
+  const el = document.querySelector(`.item[data-id="${itemId}"]`);
+  const payload = {};
+  el.querySelectorAll("[data-f]").forEach((f) => { payload[f.dataset.f] = f.value.trim(); });
+  if (!payload.title) { alert("内容不能为空"); return; }
+  try {
+    await api(`/api/v1/items/${itemId}`, { method: "PATCH", body: JSON.stringify(payload) });
+    setDirty(true);
+    await reload();
+  } catch (e) {
+    alert("修改失败：" + e.message);
+  }
+}
+
+async function reload() {
+  render(await api(`/api/v1/meetings/${id}`));
 }
 
 async function showSource(el) {
@@ -175,15 +276,58 @@ $("#btnFull").addEventListener("click", () => {
   $("#btnFull").textContent = f.classList.contains("hidden") ? "展开" : "收起";
 });
 
+$("#btnSave").addEventListener("click", async () => {
+  const btn = $("#btnSave");
+  btn.disabled = true; btn.textContent = "保存中…";
+  try {
+    await api(`/api/v1/meetings/${id}/save`, { method: "POST" });
+    setDirty(false);
+    await reload();
+    btn.textContent = "已保存";
+    setTimeout(() => (btn.textContent = "保存"), 1200);
+  } catch (e) {
+    alert("保存失败：" + e.message + "（内容还在，不会丢，可以重试）");
+    btn.textContent = "保存";
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+$("#btnExport").addEventListener("click", async () => {
+  if (dirty && !confirm("有修改还没保存，导出的是上次保存的内容。先保存再导出？\n点“确定”继续导出，点“取消”先去保存。")) {
+    return;
+  }
+  window.location.href = `/api/v1/meetings/${id}/export`;
+});
+
+$("#btnEditSummary").addEventListener("click", () => {
+  const cur = DATA?.minutes?.summary || "";
+  $("#summaryInput").value = cur;
+  $("#summaryEdit").classList.remove("hidden");
+  $("#summaryInput").focus();
+});
+$("#btnCancelSummary").addEventListener("click", () => $("#summaryEdit").classList.add("hidden"));
+$("#btnSaveSummary").addEventListener("click", async () => {
+  try {
+    await api(`/api/v1/meetings/${id}/summary`, { method: "PATCH", body: JSON.stringify({ summary: $("#summaryInput").value }) });
+    $("#summaryEdit").classList.add("hidden");
+    setDirty(true);
+    await reload();
+  } catch (e) {
+    alert("保存摘要失败：" + e.message);
+  }
+});
+
 $("#btnReanalyze").addEventListener("click", async () => {
+  if (dirty && !confirm("重新整理会生成新版本纪要，当前未保存的修改会丢。继续？")) return;
   const btn = $("#btnReanalyze");
   btn.disabled = true; btn.innerHTML = '<span class="spin" style="border-color:#1c2330;border-top-color:transparent"></span> 整理中…';
   try {
     await api(`/api/v1/meetings/${id}/analyze?force=true`, { method: "POST" });
-    const d = await api(`/api/v1/meetings/${id}`);
-    render(d);
+    setDirty(false);
+    await reload();
   } catch (e) {
-    alert("整理失败：" + e.message);
+    alert("整理失败：" + e.message + "（逐字稿还在，可以直接重试）");
   } finally {
     btn.disabled = false; btn.textContent = "重新整理";
   }

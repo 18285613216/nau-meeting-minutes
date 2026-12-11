@@ -52,6 +52,15 @@ def get_db() -> Iterator[Session]:
         db.close()
 
 
+def _migrate(conn) -> None:
+    """SQLite 老库补列，避免升级后打不开。"""
+    cols = {row[1] for row in conn.exec_driver_sql("PRAGMA table_info(minutes)")}
+    if "saved_at" not in cols:
+        conn.exec_driver_sql("ALTER TABLE minutes ADD COLUMN saved_at DATETIME")
+    if "dirty" not in cols:
+        conn.exec_driver_sql("ALTER TABLE minutes ADD COLUMN dirty BOOLEAN DEFAULT 1")
+
+
 def init_db() -> None:
     """建表（幂等）。"""
     from app.db import models  # noqa: F401  保证模型已注册到 metadata

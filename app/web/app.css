@@ -124,3 +124,12 @@ mark { background: #fff2a8; padding: 0 1px; border-radius: 3px; }
 .ctx { color: #9aa1ae; font-size: 13px; }
 .spin { display: inline-block; width: 14px; height: 14px; border: 2px solid #fff; border-top-color: transparent; border-radius: 50%; animation: sp .7s linear infinite; }
 @keyframes sp { to { transform: rotate(360deg); } }
+
+/* D2：行内编辑 */
+.item input, .item select, .item textarea, #summaryInput {
+  font: inherit; color: inherit; padding: 6px 8px; border: 1px solid #cfd6e4;
+  border-radius: 6px; background: #fff;
+}
+.item textarea, #summaryInput { resize: vertical; line-height: 1.5; }
+.item .btn-edit { opacity: 0; transition: opacity .15s; }
+.item:hover .btn-edit { opacity: 1; }
