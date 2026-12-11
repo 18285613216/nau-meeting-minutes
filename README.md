@@ -258,6 +258,21 @@ http://127.0.0.1:8000/detail.html?id=1   # 整理结果 + 原文回跳
 2. **不静默覆盖**：更新建议未确认前不写库，写入必留来源会议与原文。
 3. **不剪辑**：演示录屏一镜到底，且必须包含一次异常处理。
 
+## v1.2.0 语音接入核查 + 逐字稿人工校对
+
+T2 第一块（语音）从“能转写”补到“能校对”：
+
+- **核查结论**：短音频上传（mp3/wav/m4a/flac/ogg/webm/aac/mp4，单个 ≤25MB）已可用；
+  本地 faster-whisper CPU 转写，13.5 秒中文音频约 2.9 秒出稿（`small/int8`），
+  同音字会有误差（陈晨/晨晨、教二楼/叫二楼），所以校对这一步是必须的。
+- **新增校对界面**：详情页原文面板显示「逐字稿 第 N 版 · 未校对/已校对」，
+  点「校对文字」弹出左右对照：左 ASR 原文只读留底，右可改；保存后替换逐字稿、重建分句，
+  原 ASR 文本存进 `meeting_transcript.original_content`，审计记 `TRANSCRIPT_CORRECT`。
+- 保存后提示「再点重新整理」，**不自动重跑分析**——避免用户没同意就改了结论。
+- 新接口：`GET /meetings/{id}/transcripts/{tid}`（取对照用全文）、
+  `PATCH /meetings/{id}/transcripts/{tid}`（保存校对）；`pytest` 66 passed。
+- 截图：`evidence/v120_proof_modal.png`、`v120_detail_before.png`、`v120_detail_after.png`。
+
 ## v1.1.2 新建会议提示语贴合当前行为
 
 - 会议名称 →「可留空，粘贴逐字稿后自动命名」

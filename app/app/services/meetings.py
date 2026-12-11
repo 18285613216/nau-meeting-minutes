@@ -1163,6 +1163,57 @@ def attach_audio(db: Session, meeting_id: int, filename: str, data: bytes, langu
     }
 
 
+def get_transcript(db: Session, meeting_id: int, transcript_id: int) -> dict:
+    """取一条逐字稿的完整内容（含 ASR 原文留底），供校对界面展示。"""
+    meeting = db.get(Meeting, meeting_id)
+    if not meeting or meeting.deleted:
+        raise NotFound("会议")
+    t = db.get(MeetingTranscript, transcript_id)
+    if not t or t.meeting_id != meeting.id:
+        raise NotFound("逐字稿版本")
+    return {"id": t.id, "revision_no": t.revision_no, "content": t.content or "",
+            "original_content": t.original_content or "",
+            "corrected": bool(t.corrected), "confirmed": bool(t.confirmed),
+            "asr_model": t.asr_model,
+            "created_at": t.created_at.isoformat() if t.created_at else None}
+
+
+def correct_transcript(db: Session, meeting_id: int, transcript_id: int, content: str,
+                       confirm: bool = False) -> dict:
+    """人工校对逐字稿：写入修正后的文本，原 ASR 结果留在 original_content。
+
+    校对只改逐字稿本身，不自动重新整理；页面会提示用户再点「重新整理」。
+    """
+    meeting = db.get(Meeting, meeting_id)
+    if not meeting or meeting.deleted:
+        raise NotFound("会议")
+    transcript = db.get(MeetingTranscript, transcript_id)
+    if not transcript or transcript.meeting_id != meeting.id:
+        raise NotFound("逐字稿版本")
+
+    text = (content or "").strip()
+    if not text:
+        raise ApiError("TRANSCRIPT_EMPTY", "逐字稿不能为空，至少要保留会议内容", 400)
+    if len(text) > 20000:
+        raise ApiError("TRANSCRIPT_TOO_LONG", "逐字稿超过 2 万字，建议拆成多场会议", 400)
+
+    before = len(transcript.content or "")
+    if not transcript.original_content:
+        transcript.original_content = transcript.content or ""
+    transcript.content = text
+    transcript.corrected = True
+    transcript.confirmed = bool(confirm)
+    _replace_document(db, meeting, text)
+    db.add(AuditLog(biz_type="meeting", biz_id=meeting.id, action="TRANSCRIPT_CORRECT",
+                    detail={"transcript_id": transcript.id,
+                            "revision": transcript.revision_no,
+                            "before_chars": before, "after_chars": len(text),
+                            "confirmed": bool(confirm)}))
+    db.commit()
+    return {"id": transcript.id, "revision_no": transcript.revision_no, "chars": len(text),
+            "corrected": True, "confirmed": bool(confirm)}
+
+
 def list_transcripts(db: Session, meeting_id: int) -> list[dict]:
     meeting = db.get(Meeting, meeting_id)
     if not meeting or meeting.deleted:
@@ -1170,5 +1221,8 @@ def list_transcripts(db: Session, meeting_id: int) -> list[dict]:
     rows = db.scalars(select(MeetingTranscript).where(MeetingTranscript.meeting_id == meeting_id)
                       .order_by(MeetingTranscript.revision_no.desc())).all()
     return [{"id": t.id, "revision_no": t.revision_no, "chars": len(t.content or ""),
-             "asr_model": t.asr_model, "confirmed": bool(t.confirmed),
+             "original_chars": len(t.original_content or ""),
+             "corrected": bool(t.corrected), "confirmed": bool(t.confirmed),
+             "asr_model": t.asr_model,
+             "preview": (t.content or "").replace("\n", " ")[:50],
              "created_at": t.created_at.isoformat() if t.created_at else None} for t in rows]

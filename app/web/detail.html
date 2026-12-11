@@ -78,7 +78,14 @@
 
     <aside class="side">
       <div class="card side-src">
-        <div class="row"><b>会议原文</b><div class="spacer"></div><span class="tiny muted" id="srcKey">点左边任意一条</span></div>
+        <div class="row"><b>会议原文</b><div class="spacer"></div>
+          <span class="tiny muted" id="srcVer"></span>
+        </div>
+        <div class="row" style="margin-top:4px">
+          <span class="tiny muted" id="srcKey">点左边任意一条</span>
+          <div class="spacer"></div>
+          <button class="btn ghost small hidden" id="btnProof">校对文字</button>
+        </div>
         <div class="legend">
           <span class="lg lg-c">已确定结论</span>
           <span class="lg lg-q">待确认议题</span>
@@ -249,6 +256,7 @@ function render(d) {
   setDirty(Boolean(d.minutes?.dirty));
   bindItems();
   renderTranscript(d);
+  loadTranscripts();
 }
 
 function renderTranscript(d) {
@@ -277,6 +285,8 @@ function renderTranscript(d) {
   $("#srcText").innerHTML = html || '<span class="muted">这场会议没有逐字稿</span>';
   $("#srcKey").textContent = "点左边任意一条";
 }
+
+$("#btnProof").addEventListener("click", openProof);
 
 function bindItems() {
   document.querySelectorAll(".item:not(.editing)").forEach((el) => {
@@ -341,6 +351,7 @@ function openModal({ title, body, okText = "确定", danger = false, onOk }) {
   setTimeout(() => { const f = $("#modalBody [data-f]"); if (f) f.focus(); }, 30);
 }
 function closeModal() {
+  document.querySelector(".modal-card").classList.remove("wide");
   $("#modalMask").classList.add("hidden");
   modalOnOk = null;
 }
@@ -470,6 +481,69 @@ async function exportMinutes() {
   a.click();
   a.remove();
   toast("已开始下载到浏览器默认下载文件夹（一般在「下载/Downloads」）。想每次自己选位置，可在浏览器设置里打开「下载前询问每个文件的保存位置」，或用 Edge/Chrome 新版会自动弹窗。");
+}
+
+// ---------- 逐字稿版本与校对 ----------
+let LAST_TRANSCRIPT = null;
+
+async function loadTranscripts() {
+  const ver = $("#srcVer");
+  const btn = $("#btnProof");
+  try {
+    const rows = await api(`/api/v1/meetings/${id}/transcripts`);
+    const t = (rows || [])[0];
+    LAST_TRANSCRIPT = t || null;
+    if (!t) {
+      ver.textContent = "";
+      btn.classList.add("hidden");
+      return;
+    }
+    ver.textContent = `逐字稿 第${t.revision_no}版 · ${t.corrected ? "已校对" : "未校对"}`;
+    ver.style.color = t.corrected ? "#177245" : "#b45309";
+    btn.classList.remove("hidden");
+    btn.textContent = t.corrected ? "再看校对" : "校对文字";
+  } catch (e) {
+    ver.textContent = "";
+    btn.classList.add("hidden");
+  }
+}
+
+async function openProof() {
+  if (!LAST_TRANSCRIPT) return;
+  let t;
+  try {
+    t = await api(`/api/v1/meetings/${id}/transcripts/${LAST_TRANSCRIPT.id}`);
+  } catch (e) {
+    toast("取逐字稿失败：" + (e.message || e));
+    return;
+  }
+  const orig = t.original_content || t.content || "";
+  document.querySelector(".modal-card").classList.add("wide");
+  openModal({
+    title: `校对逐字稿（第 ${t.revision_no} 版${t.asr_model ? " · 录音转写 " + t.asr_model : ""}）`,
+    body: `<div class="proof-grid">
+      <div class="proof-pane">
+        <div class="tiny muted">ASR 原文（只读，留底用）</div>
+        <div class="proof-orig">${esc(orig)}</div>
+      </div>
+      <div class="proof-pane">
+        <div class="tiny muted">修正后的文字（保存后替换逐字稿，需再点「重新整理」）</div>
+        <textarea id="proofText" rows="14">${esc(t.content || "")}</textarea>
+      </div>
+    </div>`,
+    okText: "保存校对",
+    onOk: async () => {
+      const text = $("#proofText").value.trim();
+      if (!text) { alert("逐字稿不能为空"); return; }
+      const r = await api(`/api/v1/meetings/${id}/transcripts/${t.id}`, {
+        method: "PATCH", body: JSON.stringify({ content: text, confirm: true }),
+      });
+      closeModal();
+      await reload();
+      await loadTranscripts();
+      toast(`已保存第 ${r.revision_no} 版校对稿（原 ASR 文本已留底），点「重新整理」按新文字重新提取`);
+    },
+  });
 }
 
 function toast(msg) {

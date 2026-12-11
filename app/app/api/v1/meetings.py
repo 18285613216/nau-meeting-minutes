@@ -136,6 +136,24 @@ def remove_history(history_id: int, db: Session = Depends(get_db)):
     return ok(svc.delete_history(db, history_id))
 
 
+@router.get("/meetings/{meeting_id}/transcripts/{transcript_id}",
+             summary="取一条逐字稿（校对界面用：修正文本 + ASR 原文）")
+def transcript_detail(meeting_id: int, transcript_id: int, db: Session = Depends(get_db)):
+    return ok(svc.get_transcript(db, meeting_id, transcript_id))
+
+
+class TranscriptCorrect(BaseModel):
+    content: str
+    confirm: bool = False
+
+
+@router.patch("/meetings/{meeting_id}/transcripts/{transcript_id}",
+              summary="人工校对逐字稿（保存修正文本，原 ASR 结果留底）")
+def correct_transcript(meeting_id: int, transcript_id: int, body: TranscriptCorrect,
+                       db: Session = Depends(get_db)):
+    return ok(svc.correct_transcript(db, meeting_id, transcript_id, body.content, body.confirm))
+
+
 @router.post("/meetings/{meeting_id}/audio", status_code=201, summary="上传录音并转写（保存音频 + 生成新版逐字稿）")
 def upload_audio(meeting_id: int, file: UploadFile = File(...), language: str = Query("zh"),
                  db: Session = Depends(get_db)):

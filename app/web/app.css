@@ -249,3 +249,14 @@ mark { background: #fff2a8; padding: 0 1px; border-radius: 3px; }
 .hist-row .row { gap: 8px; }
 .hist-title { font-weight: 600; margin-top: 5px; font-size: 13.5px; }
 .hist-body { white-space: pre-wrap; margin-top: 3px; line-height: 1.7; }
+
+/* 逐字稿校对：左 ASR 原文、右可改文本 */
+.proof-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; min-width: 780px; }
+.proof-pane { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.proof-pane textarea { height: 320px; font-size: 13px; line-height: 1.85; resize: vertical; }
+.proof-orig { white-space: pre-wrap; font-size: 13px; line-height: 1.85; background: #f7f8fa;
+  border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; height: 320px; overflow: auto; color: #3f4859; }
+
+/* 校对弹窗比普通弹窗宽 */
+.modal-card.wide { width: 900px; max-width: 94vw; }
+
