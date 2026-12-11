@@ -12,7 +12,7 @@
 | 系统 | Windows 11 `10.0.26300` | 正常 |
 | 系统 Python | **仅 3.15.2**（`pythoncore-3.15`，`py -0p` 只列这一个） | 太新，**不作为项目运行时** |
 | 官方 demo venv | Python **3.12.14** + fastapi 0.165 / uvicorn 0.54 / sqlalchemy 2.1.9 / pydantic 2.14 / openai 3.60 / pytest 9.2 / python-docx 1.2 | 这是"已知可用组合"，照它配 |
-| Node / npm / pnpm | **全未安装**（`where.exe` 无、`C:\Program Files\nodejs` 无、注册表无） | 官方 demo 前端在本机起不来；**本项目不需要**（见 S0.3） |
+| Node / npm / pnpm | 起初**全未安装**；2026-12-11 14:18 按用户要求装了 **Node v26.15.0 / npm 11.21.3** | 仅用于跑官方前端做对照（见 S0.4）；**提交物不需要 Node** |
 | aiohttp | 未安装 | 语音课件 demo 要单独 venv |
 | 端口 8000 / 8010 / 5173 / 8765 | 全部空闲 | 可直接用 |
 | winget | `v1.30.320` 可用；D 盘剩 208G | 装 Python/Node 都走 winget |
