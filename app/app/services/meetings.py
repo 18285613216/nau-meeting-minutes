@@ -715,6 +715,21 @@ def get_item_source(db: Session, item_id: int) -> dict:
     }
 
 
+
+def _item_snapshot(item: MinutesItem) -> dict:
+    """改/删之前先把这一条完整存下来，历史记录里用来还原。"""
+    return {
+        "id": item.id,
+        "item_type": item.item_type,
+        "title": item.title,
+        "content": item.content,
+        "owner_name": item.owner_name,
+        "owner_status": item.owner_status,
+        "due_date": item.due_date,
+        "due_date_status": item.due_date_status,
+        "quote": item.quote,
+    }
+
 def add_audit(db: Session, biz_type: str, biz_id: int, action: str, detail: dict) -> None:
     db.add(AuditLog(biz_type=biz_type, biz_id=biz_id, action=action, detail=detail))
     db.commit()
@@ -747,6 +762,7 @@ def update_item(db: Session, item_id: int, payload: dict) -> dict:
     minutes = db.get(Minutes, item.minutes_id)
     if not minutes:
         raise NotFound("纪要")
+    before = _item_snapshot(item)
     changed: dict = {}
     for key, value in payload.items():
         if key not in ITEM_FIELDS or value is None:
@@ -775,7 +791,13 @@ def update_item(db: Session, item_id: int, payload: dict) -> dict:
     item.edited = True
     item.updated_at = _now()
     _touch(minutes)
-    add_audit(db, "MINUTES_ITEM", item.id, "UPDATE", {"changed": changed})
+    add_audit(
+        db,
+        "MINUTES_ITEM",
+        item.id,
+        "UPDATE",
+        {"meeting_id": item.meeting_id, "before": before, "changed": changed},
+    )
     db.commit()
     db.refresh(item)
     return {
@@ -851,12 +873,14 @@ def delete_item(db: Session, item_id: int) -> dict:
     if not item:
         raise NotFound("条目")
     minutes = db.get(Minutes, item.minutes_id)
-    snapshot = {"id": item.id, "item_type": item.item_type, "title": item.title}
+    snapshot = _item_snapshot(item)
     db.delete(item)
     db.flush()
     if minutes:
         _touch(minutes)
-    add_audit(db, "MINUTES_ITEM", item_id, "DELETE", snapshot)
+    add_audit(
+        db, "MINUTES_ITEM", item_id, "DELETE", {"meeting_id": item.meeting_id, "before": snapshot}
+    )
     db.commit()
     return {"deleted": item_id, "minutes": {"id": minutes.id if minutes else None, "dirty": True}}
 
@@ -904,7 +928,13 @@ def update_summary(db: Session, meeting_id: int, summary: str) -> dict:
         minutes.summary = summary
         minutes.origin = "MANUAL"
         _touch(minutes)
-        add_audit(db, "MINUTES", minutes.id, "UPDATE_SUMMARY", {"old": old[:200], "new": summary[:200]})
+        add_audit(
+            db,
+            "MINUTES",
+            minutes.id,
+            "UPDATE_SUMMARY",
+            {"meeting_id": minutes.meeting_id, "before": old, "after": summary},
+        )
         db.commit()
     return {"summary": minutes.summary, "dirty": True}
 
@@ -964,3 +994,56 @@ def export_markdown(db: Session, meeting_id: int) -> tuple[str, str]:
     lines += ["---", "", "由会议纪要助手生成；人工修改处以【人工核对修改】标注。", ""]
     filename = f"会议纪要_{meeting['id']}_{meeting['title']}.md"
     return filename, "\n".join(lines)
+
+# ---------------------------------------------------------------- 历史记录（v0.8.5）
+
+
+def list_history(db: Session, meeting_id: int, limit: int = 100) -> list[dict]:
+    """这场会议的手动修改/删除记录，新的在上面。"""
+    rows = db.scalars(
+        select(AuditLog).order_by(AuditLog.created_at.desc(), AuditLog.id.desc()).limit(500)
+    ).all()
+    out: list[dict] = []
+    for row in rows:
+        detail = row.detail or {}
+        if int(detail.get("meeting_id") or -1) != int(meeting_id):
+            continue
+        if row.biz_type == "MINUTES_ITEM" and row.action in ("UPDATE", "DELETE"):
+            before = detail.get("before") or {}
+            out.append(
+                {
+                    "id": row.id,
+                    "action": row.action,
+                    "at": row.created_at.isoformat() if row.created_at else "",
+                    "item_type": before.get("item_type") or detail.get("item_type"),
+                    "title": before.get("title") or detail.get("title") or "",
+                    "content": before.get("content") or "",
+                    "owner_name": before.get("owner_name"),
+                    "due_date": before.get("due_date"),
+                }
+            )
+        elif row.biz_type == "MINUTES" and row.action == "UPDATE_SUMMARY":
+            out.append(
+                {
+                    "id": row.id,
+                    "action": "SUMMARY",
+                    "at": row.created_at.isoformat() if row.created_at else "",
+                    "item_type": "SUMMARY",
+                    "title": (detail.get("before") or "")[:60],
+                    "content": detail.get("before") or "",
+                    "owner_name": None,
+                    "due_date": None,
+                }
+            )
+        if len(out) >= limit:
+            break
+    return out
+
+
+def delete_history(db: Session, history_id: int) -> dict:
+    row = db.get(AuditLog, history_id)
+    if not row:
+        raise NotFound("历史记录")
+    db.delete(row)
+    db.commit()
+    return {"deleted": history_id}

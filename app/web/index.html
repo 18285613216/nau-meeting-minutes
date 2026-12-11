@@ -115,8 +115,8 @@ function renderList(items, total) {
       <div class="card mt-item${on ? " picked" : ""}" data-id="${m.id}">
         ${selMode ? `<input type="checkbox" class="pick" data-id="${m.id}" ${on ? "checked" : ""} aria-label="选择这场会议" />` : ""}
         <div style="flex:1;min-width:0">
-          <div class="t">${esc(m.title)}</div>
-          <div class="p">${esc(m.meeting_date || "未填时间")} · ${esc((m.participants || []).join("、") || "未识别说话人")} · ${m.is_mock ? "规则模式" : "真实模型"}</div>
+          <div class="t">${esc(m.title)} <span class="badge gray small">${m.is_mock ? "规则模式" : "真实模型"}</span></div>
+          <div class="p">${esc(m.meeting_date || "未填时间")} · ${esc((m.participants || []).join("、") || "未识别说话人")}</div>
           <div class="counts">
             <span class="chip c">结论 ${c.CONCLUSION || 0}</span>
             <span class="chip q">待确认 ${c.QUESTION || 0}</span>

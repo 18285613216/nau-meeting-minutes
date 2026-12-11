@@ -123,3 +123,13 @@ def export_minutes(meeting_id: int, db: Session = Depends(get_db)):
 def get_minutes(meeting_id: int, db: Session = Depends(get_db)):
     detail = svc.get_detail(db, meeting_id)
     return ok({k: detail[k] for k in ("meeting", "analysis", "minutes", "items", "items_flat")})
+
+
+@router.get("/meetings/{meeting_id}/history", summary="这场会议的手动修改/删除记录")
+def get_history(meeting_id: int, db: Session = Depends(get_db)):
+    return ok({"items": svc.list_history(db, meeting_id)})
+
+
+@router.delete("/history/{history_id}", summary="删掉一条历史记录")
+def remove_history(history_id: int, db: Session = Depends(get_db)):
+    return ok(svc.delete_history(db, history_id))

@@ -153,7 +153,7 @@ mark.hl-c { background: #e8f6ee; box-shadow: inset 0 -2px 0 #8fd0ac; }
 mark.hl-q { background: #fff6e5; box-shadow: inset 0 -2px 0 #e8c07a; }
 mark.hl-a { background: #e8f0fe; box-shadow: inset 0 -2px 0 #9ab6ef; }
 mark.hl-guess { background: #fff4d6; border: 1px dashed #d99a12; box-shadow: none; }
-mark.flash { outline: 2px solid #2563eb; outline-offset: 1px; background-color: #ffe9a8 !important; }
+mark.flash { outline: 2px solid #1d4ed8; outline-offset: 2px; }
 .source-txt { line-height: 1.9; background: #fbfbfd; border: 1px solid var(--line); border-radius: 9px; padding: 10px 12px; margin-top: 8px; }
 mark { background: #fff2a8; padding: 0 1px; border-radius: 3px; }
 .ctx { color: #9aa1ae; font-size: 13px; }
@@ -245,3 +245,7 @@ mark { background: #fff2a8; padding: 0 1px; border-radius: 3px; }
 .item .ft-s.st-ok { background: #e8f6ee; color: #177245; }
 .item .ft-s.st-tbd { background: #fff6e5; color: #9a6100; }
 .item .ft-s.st-none { background: #eef0f4; color: #5b6472; }
+.hist-row { border: 1px solid var(--line); border-radius: 9px; padding: 9px 11px; margin: 8px 2px; background: #fff; }
+.hist-row .row { gap: 8px; }
+.hist-title { font-weight: 600; margin-top: 5px; font-size: 13.5px; }
+.hist-body { white-space: pre-wrap; margin-top: 3px; line-height: 1.7; }
