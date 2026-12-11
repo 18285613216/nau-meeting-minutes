@@ -1,8 +1,3 @@
-# 语音识别（T2 可选组件）：本地 faster-whisper，不需要任何厂商 Key
-# 安装：.venv\Scripts\python.exe -m pip install -r requirements-asr.txt
+# 语音转写（可选）：不装也能用其余功能
 faster-whisper==1.2.1
-
-# 坑：av>=17 删掉了 metadata_errors 参数，而 faster-whisper 1.2.1 仍在用 →
-# 会报 "open() got an unexpected keyword argument 'metadata_errors'"。
-# 15.x 是实测可用的最后一个版本，不要随手升级。
 av==15.1.0

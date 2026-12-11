@@ -18,7 +18,8 @@ TEST_DB = Path(tempfile.gettempdir()) / f"camp_test_{uuid.uuid4().hex[:10]}.db"
 # 必须在 import app.* 之前设置，config 读环境变量
 os.environ["DATABASE_URL"] = f"sqlite:///{TEST_DB.as_posix()}"
 os.environ.setdefault("ASR_MODE", "none")   # 测试不加载语音模型
-os.environ["CAMP_NO_DOTENV"] = "1"          # 不读 app/.env，避免真 Key 把测试变成真调用
+os.environ["CAMP_NO_DOTENV"] = "1"
+os.environ["CAMP_DATA_DIR"] = str(Path(tempfile.gettempdir()) / f"camp_data_{uuid.uuid4().hex[:8]}")          # 不读 app/.env，避免真 Key 把测试变成真调用
 os.environ.pop("LLM_API_KEY", None)         # 强制走 mock
 os.environ.pop("LLM_BASE_URL", None)
 os.environ.pop("LLM_MODEL", None)

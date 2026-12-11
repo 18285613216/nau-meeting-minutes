@@ -1,7 +1,7 @@
 """会议接口：新建 / 列表 / 详情 / 分析 / 条目原文。"""
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, Query, Response
+from fastapi import APIRouter, Depends, File, Query, Response, UploadFile
 from urllib.parse import quote
 
 from pydantic import BaseModel, Field
@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 
 from app.db.base import get_db
 from app.envelope import ok
+from app.errors import ApiError
 from app.services import meetings as svc
 
 router = APIRouter(tags=["meetings"])
@@ -133,3 +134,17 @@ def get_history(meeting_id: int, db: Session = Depends(get_db)):
 @router.delete("/history/{history_id}", summary="删掉一条历史记录")
 def remove_history(history_id: int, db: Session = Depends(get_db)):
     return ok(svc.delete_history(db, history_id))
+
+
+@router.post("/meetings/{meeting_id}/audio", status_code=201, summary="上传录音并转写（保存音频 + 生成新版逐字稿）")
+def upload_audio(meeting_id: int, file: UploadFile = File(...), language: str = Query("zh"),
+                 db: Session = Depends(get_db)):
+    data = file.file.read(svc.AUDIO_MAX_BYTES + 1)
+    if len(data) > svc.AUDIO_MAX_BYTES:
+        raise ApiError("AUDIO_TOO_LARGE", "音频超过 25MB，请压缩或只上传片段", 413)
+    return ok(svc.attach_audio(db, meeting_id, file.filename or "audio", data, language=language))
+
+
+@router.get("/meetings/{meeting_id}/transcripts", summary="逐字稿版本列表（第 1 版手打 / 第 2 版语音 …）")
+def transcripts(meeting_id: int, db: Session = Depends(get_db)):
+    return ok(svc.list_transcripts(db, meeting_id))

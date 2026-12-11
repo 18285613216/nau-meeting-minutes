@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import re
+from pathlib import Path
 
 from datetime import datetime, timezone
 
@@ -31,6 +32,7 @@ from app.db.models import (
     TaskSuggestion,
 )
 from app.errors import ApiError, NotFound
+from app.services import asr
 from app.services.provider import get_provider
 from app.services.provider.base import ProviderError
 from app.services.dates import resolve_due_date
@@ -1073,3 +1075,100 @@ def delete_history(db: Session, history_id: int) -> dict:
     db.delete(row)
     db.commit()
     return {"deleted": history_id}
+
+# ---------------------------------------------------------------- T2：语音转写（上传音频 → 逐字稿）
+AUDIO_SUFFIXES = {".mp3", ".wav", ".m4a", ".flac", ".ogg", ".webm", ".aac", ".mp4"}
+AUDIO_MAX_BYTES = 25 * 1024 * 1024
+
+
+def _replace_document(db: Session, meeting: Meeting, content: str) -> None:
+    """用新文本替换逐字稿（语音校对 / 补充录音），并重建分句。
+
+    旧文本不丢：调用方先把原文存进 MeetingTranscript.original_content。
+    """
+    doc = db.scalar(select(MeetingDocument).where(MeetingDocument.meeting_id == meeting.id))
+    if doc is None:
+        db.add(MeetingDocument(meeting_id=meeting.id, content=content,
+                               content_hash=content_hash(content), char_count=len(content)))
+    else:
+        doc.content = content
+        doc.content_hash = content_hash(content)
+        doc.char_count = len(content)
+    db.execute(sa_delete(MeetingSegment).where(MeetingSegment.meeting_id == meeting.id))
+    for seg in split_segments(content):
+        db.add(MeetingSegment(meeting_id=meeting.id, seg_no=seg.seg_no, seg_key=seg.seg_key,
+                              speaker=seg.speaker, text=seg.text,
+                              char_start=seg.char_start, char_end=seg.char_end))
+
+
+def attach_audio(db: Session, meeting_id: int, filename: str, data: bytes, language: str = "zh") -> dict:
+    """保存音频 → 本地转写 → 存一版逐字稿 → 同步到会议原文。
+
+    失败不糟蹋东西：转写失败只把音频标 FAILED，原有逐字稿和整理结果都不动。
+    """
+    meeting = db.get(Meeting, meeting_id)
+    if not meeting or meeting.deleted:
+        raise NotFound("会议")
+    suffix = Path(filename or "audio").suffix.lower()
+    if suffix not in AUDIO_SUFFIXES:
+        raise ApiError("AUDIO_TYPE", f"不支持的音频格式 {suffix or '(无后缀)'}，请上传：{'、'.join(sorted(AUDIO_SUFFIXES))}", 400)
+    if not data:
+        raise ApiError("EMPTY_AUDIO", "音频是空的，请重新录制或换一个文件", 400)
+    if len(data) > AUDIO_MAX_BYTES:
+        raise ApiError("AUDIO_TOO_LARGE", f"音频超过 25MB（{len(data) // 1024 // 1024}MB），请压缩或只上传片段", 413)
+
+    folder = settings.data_dir / "audio" / str(meeting.id)
+    folder.mkdir(parents=True, exist_ok=True)
+    stamp = datetime.now().strftime("%Y%m%d%H%M%S")
+    safe = re.sub(r"[^0-9A-Za-z_.-]", "_", Path(filename).stem)[:40] or "audio"
+    stored = folder / f"{stamp}_{safe}{suffix}"
+    stored.write_bytes(data)
+
+    audio = MeetingAudio(meeting_id=meeting.id, original_name=filename or stored.name,
+                         stored_path=str(stored), size_bytes=len(data), status="UPLOADED")
+    db.add(audio)
+    db.flush()
+    try:
+        result = asr.transcribe(stored, language=language)
+    except asr.AsrError as exc:
+        audio.status = "FAILED"
+        db.commit()
+        raise ApiError("ASR_FAILED", f"转写失败：{exc}", 503)
+    text = (result.get("text") or "").strip()
+    if not text:
+        audio.status = "EMPTY"
+        db.commit()
+        raise ApiError("ASR_EMPTY", "没识别出文字：可能是静音，或音量太小，换一段录音试试", 400)
+
+    rev = (db.scalar(select(func.max(MeetingTranscript.revision_no)).where(MeetingTranscript.meeting_id == meeting.id)) or 0) + 1
+    transcript = MeetingTranscript(meeting_id=meeting.id, content=text, original_content=text,
+                                   revision_no=rev, asr_model=str(result.get("model") or ""))
+    db.add(transcript)
+    audio.status = "TRANSCRIBED"
+    audio.duration_ms = int(round(float(result.get("duration_s") or 0) * 1000))
+    _replace_document(db, meeting, text)
+    db.add(AuditLog(biz_type="meeting", biz_id=meeting.id, action="VOICE_TRANSCRIBE",
+                    detail={"file": audio.original_name, "revision": rev,
+                            "duration_s": result.get("duration_s"), "chars": len(text)}))
+    db.commit()
+    return {
+        "audio_id": audio.id,
+        "transcript_id": transcript.id,
+        "revision_no": rev,
+        "text": text,
+        "segments": result.get("segments") or [],
+        "duration_s": result.get("duration_s"),
+        "model": result.get("model"),
+        "cost_ms": result.get("cost_ms"),
+    }
+
+
+def list_transcripts(db: Session, meeting_id: int) -> list[dict]:
+    meeting = db.get(Meeting, meeting_id)
+    if not meeting or meeting.deleted:
+        raise NotFound("会议")
+    rows = db.scalars(select(MeetingTranscript).where(MeetingTranscript.meeting_id == meeting_id)
+                      .order_by(MeetingTranscript.revision_no.desc())).all()
+    return [{"id": t.id, "revision_no": t.revision_no, "chars": len(t.content or ""),
+             "asr_model": t.asr_model, "confirmed": bool(t.confirmed),
+             "created_at": t.created_at.isoformat() if t.created_at else None} for t in rows]

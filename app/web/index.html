@@ -46,6 +46,11 @@
       <input id="fParticipants" placeholder="例：陈晨、王悦、李航" />
       <label>会议逐字稿 <span class="red">*</span>（粘贴文字即可；名称、时间、参会人会在粘贴后自动填）</label>
       <textarea id="fContent" placeholder="陈晨：人都到齐了，开始吧。&#10;王悦：先说时间吧，我这边 12 月 11 号下午有空。"></textarea>
+      <div class="row" style="gap:8px;margin-top:8px;align-items:center;flex-wrap:wrap">
+        <button type="button" class="btn ghost small" id="btnVoice">🎙 上传录音，自动转成文字</button>
+        <span class="tiny muted" id="voiceState">支持 mp3 / wav / m4a，单个 ≤ 25MB</span>
+        <input type="file" id="fVoice" class="hidden" accept=".mp3,.wav,.m4a,.flac,.ogg,.webm,.aac,.mp4,audio/*" />
+      </div>
       <div class="err" id="fErr"></div>
       <div class="row" style="justify-content:flex-end;margin-top:10px">
         <button class="btn ghost" id="btnCancel">取消</button>
@@ -289,6 +294,36 @@ $("#btnCreate").addEventListener("click", async () => {
 
 loadHealth();
 loadList();
+// ---- 语音转写：上传音频 → 自动填进逐字稿框（再走一次自动填名称/时间/参会人）
+function voiceMsg(text, bad) {
+  const el = $("#voiceState");
+  el.textContent = text;
+  el.style.color = bad ? "var(--red)" : "";
+}
+$("#btnVoice").addEventListener("click", () => $("#fVoice").click());
+$("#fVoice").addEventListener("change", async (ev) => {
+  const file = ev.target.files[0];
+  if (!file) return;
+  const btn = $("#btnVoice");
+  btn.disabled = true;
+  voiceMsg(`正在转写 ${file.name}……首次加载语音模型可能要 30 秒`);
+  try {
+    const fd = new FormData();
+    fd.append("file", file);
+    const res = await fetch("/api/v1/asr", { method: "POST", body: fd });
+    const body = await res.json();
+    if (body.code !== 0) throw new Error(body.message || "转写失败");
+    const d = body.data;
+    $("#fContent").value = d.text;
+    $("#fContent").dispatchEvent(new Event("input", { bubbles: true }));
+    voiceMsg(`已转写 ${d.duration_s || "?"} 秒音频（模型 ${d.model}），可直接改文字再创建`);
+  } catch (e) {
+    voiceMsg(e.message, true);
+  } finally {
+    btn.disabled = false;
+    ev.target.value = "";
+  }
+});
 </script>
 </body>
 </html>

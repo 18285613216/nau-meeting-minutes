@@ -15,12 +15,14 @@
     <div class="spacer"></div>
     <a class="btn ghost" href="/">← 返回列表</a>
     <button class="btn ghost" id="btnExport">会议导出</button>
+    <button class="btn ghost" id="btnVoice">补充录音</button>
     <button class="btn ghost" id="btnInfo">会议信息</button>
     <button class="btn ghost" id="btnHistory">历史记录</button>
     <button class="btn ghost" id="btnReanalyze">重新整理</button>
     <button class="btn" id="btnSave">保存</button>
   </div>
 </header>
+<input type="file" id="fVoice" class="hidden" accept=".mp3,.wav,.m4a,.flac,.ogg,.webm,.aac,.mp4,audio/*" />
 
 <main class="wrap">
   <div class="detail-head">
@@ -622,6 +624,32 @@ $("#btnHistory").addEventListener("click", openHistory);
 document.addEventListener("click", (e) => {
   if (e.target.id === "histClose") { $("#histMask").classList.add("hidden"); return; }
   if (e.target.id === "histMask") { e.target.classList.add("hidden"); }
+});
+// ---- 补充录音：上传 → 转写 → 存一版新逐字稿，提示用户重新整理
+$("#btnVoice").addEventListener("click", () => $("#fVoice").click());
+$("#fVoice").addEventListener("change", async (ev) => {
+  const file = ev.target.files[0];
+  if (!file) return;
+  const btn = $("#btnVoice");
+  const label = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = "转写中…";
+  try {
+    const fd = new FormData();
+    fd.append("file", file);
+    const res = await fetch(`/api/v1/meetings/${id}/audio`, { method: "POST", body: fd });
+    const body = await res.json();
+    if (body.code !== 0) throw new Error(body.message || "转写失败");
+    const d = body.data;
+    await reload();
+    toast(`已生成第 ${d.revision_no} 版逐字稿（${d.duration_s || "?"} 秒），点「重新整理」使用新版本`);
+  } catch (e) {
+    alert(e.message);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = label;
+    ev.target.value = "";
+  }
 });
 </script>
 

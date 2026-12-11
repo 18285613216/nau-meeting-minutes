@@ -46,7 +46,7 @@ def _env(name: str, default: str = "") -> str:
 @dataclass(frozen=True)
 class Settings:
     app_name: str = "会议纪要助手"
-    version: str = "1.0.0"
+    version: str = "1.1.0"
     host: str = _env("HOST", "127.0.0.1")
     port: int = int(_env("PORT", "8000") or 8000)
     db_url: str = _env("DATABASE_URL", f"sqlite:///{DATA_DIR / 'camp.db'}")
@@ -56,7 +56,7 @@ class Settings:
     llm_model: str = _env("LLM_MODEL")
     llm_timeout: float = float(_env("LLM_TIMEOUT", "60") or 60)
     asr_mode: str = _env("ASR_MODE", "local")     # local | vendor | none
-    data_dir: Path = field(default=DATA_DIR)
+    data_dir: Path = field(default=Path(_env("CAMP_DATA_DIR", str(DATA_DIR))))
 
     @property
     def llm_ready(self) -> bool:

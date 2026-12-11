@@ -58,6 +58,21 @@ echo ok> "app\.venv\.deps_ok"
 :deps_ok
 echo  [OK] dependencies
 
+if exist "app\.venv\.asr_ok" goto asr_done
+echo  [..] Installing voice module (optional, ~200MB, 3-5 min)
+"app\.venv\Scripts\python.exe" -m pip install --disable-pip-version-check -q -r app\requirements-asr.txt
+if not errorlevel 1 goto asr_mark
+echo  [..] Retry voice module with Tsinghua mirror
+"app\.venv\Scripts\python.exe" -m pip install --disable-pip-version-check -q -i https://pypi.tuna.tsinghua.edu.cn/simple -r app\requirements-asr.txt
+if errorlevel 1 goto asr_fail
+:asr_mark
+echo ok> "app\.venv\.asr_ok"
+goto asr_done
+:asr_fail
+echo  [!!] voice module skipped - text features still work
+echo       install later: app\.venv\Scripts\python.exe -m pip install -r app\requirements-asr.txt
+:asr_done
+
 rem ---------- 4. API key ----------
 if exist "app\.env" goto env_ok
 copy /y "app\.env.example" "app\.env" >nul
