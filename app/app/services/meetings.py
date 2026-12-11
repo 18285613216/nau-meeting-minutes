@@ -514,6 +514,31 @@ def _item_dict(item: MinutesItem, meeting_time: str | None = None) -> dict:
     }
 
 
+def _norm_title(text: str | None) -> str:
+    return re.sub(r"[\s，。、,:：;；()（）\"'“”‘’!?！？]", "", text or "")
+
+
+def _dedupe_items(items: list[MinutesItem]) -> list[MinutesItem]:
+    """模型有时把同一件事写两遍（措辞略不同），这里只留一条，避免"重复条目"看起来像凑数。"""
+    from difflib import SequenceMatcher
+
+    kept: list[MinutesItem] = []
+    for it in items:
+        dup = False
+        for k in kept:
+            if k.item_type != it.item_type or (k.owner_name or "") != (it.owner_name or ""):
+                continue
+            a, b = _norm_title(k.title), _norm_title(it.title)
+            if not a or not b:
+                continue
+            if a in b or b in a or SequenceMatcher(None, a, b).ratio() >= 0.88:
+                dup = True
+                break
+        if not dup:
+            kept.append(it)
+    return kept
+
+
 def _build_result(db: Session, meeting: Meeting, analysis: MeetingAnalysis) -> dict:
     minutes = db.scalar(select(Minutes).where(Minutes.analysis_id == analysis.id))
     items = []
@@ -523,6 +548,7 @@ def _build_result(db: Session, meeting: Meeting, analysis: MeetingAnalysis) -> d
                 select(MinutesItem).where(MinutesItem.minutes_id == minutes.id).order_by(MinutesItem.sort_no)
             )
         )
+    items = _dedupe_items(items)
     grouped = {
         "conclusions": [_item_dict(i, meeting.meeting_date) for i in items if i.item_type == "CONCLUSION"],
         "questions": [_item_dict(i, meeting.meeting_date) for i in items if i.item_type == "QUESTION"],
@@ -559,7 +585,7 @@ def _build_result(db: Session, meeting: Meeting, analysis: MeetingAnalysis) -> d
             "dirty": bool(minutes and (minutes.dirty or minutes.saved_at is None)),
         },
         "items": grouped,
-        "items_flat": [_item_dict(i) for i in items],
+        "items_flat": [_item_dict(i, meeting.meeting_date) for i in items],
     }
 
 
