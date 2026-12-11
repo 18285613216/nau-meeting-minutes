@@ -130,6 +130,8 @@ async function api(path, opt = {}) {
 }
 
 const TYPE_LABEL = { CONCLUSION: "结论", QUESTION: "待确认议题", ACTION: "行动项" };
+// 编辑表单里用正式叫法（分区标题怎么写，下拉就怎么写）
+const EDIT_LABEL = { CONCLUSION: "已确定结论", QUESTION: "待确认议题", ACTION: "行动项" };
 const TRACE_TEXT = { OK: "原文可定位", PARTIAL: "原文部分匹配", UNVERIFIED: "未找到原文，请人工核对", MANUAL: "人工添加" };
 const TRACE_CLS = { OK: "ok", PARTIAL: "warn", UNVERIFIED: "danger" };
 
@@ -148,20 +150,21 @@ function itemHtml(it, seq = 0) {
     : conf >= 0.6 ? "模型把握一般，建议看一眼原文再采信"
     : "模型把握较低，务必核对原文";
   const editedBadge = it.edited && t !== "MANUAL" ? '<span class="badge gray">已人工修改</span>' : "";
+  // v0.7.1：序号直接放进（放大的）状态点里，省掉一个单独的小方块
+  const dotCls = t === "MANUAL" ? "man" : (TRACE_CLS[t] || "warn");
+  const dotTip = t === "MANUAL" ? "人工添加，无原文出处" : TRACE_TEXT[t];
+  const metaBits = [it.item_type === "ACTION" ? owner + due : "", traceBadge, editedBadge].filter(Boolean).join("");
   return `
     <div class="item" data-id="${it.id}">
       <div class="line1">
-        <span class="dot ${TRACE_CLS[t]}"></span>
+        <span class="dot ${dotCls}" title="${esc(dotTip)}">${seq || ""}</span>
         <div class="body">
-          <div class="title">${seq ? `<span class="seq">${seq}</span>` : ""}${esc(it.title)}</div>
-          <div class="meta">
-            <span class="chip">${TYPE_LABEL[it.item_type] || it.item_type}</span>
-            ${it.item_type === "ACTION" ? owner + due : ""}
-            ${traceBadge}${editedBadge}
-            <button class="btn ghost small btn-edit" data-id="${it.id}">编辑</button>
-            <button class="btn ghost small btn-del" data-id="${it.id}">删除</button>
-          </div>
-          ${it.quote ? `<div class="q">“${esc(it.quote)}”</div>` : ""}
+          <div class="title">${esc(it.title)}</div>
+          ${metaBits ? `<div class="meta">${metaBits}</div>` : ""}
+        </div>
+        <div class="ops">
+          <button class="btn ghost small btn-edit" data-id="${it.id}">编辑</button>
+          <button class="btn ghost small btn-del" data-id="${it.id}">删除</button>
         </div>
       </div>
       <span class="conf ${confCls}" title="${esc(confTip)}">${confText}</span>
@@ -175,14 +178,14 @@ function editFormHtml(it, seq = 0) {
   return `
     <div class="item editing" data-id="${it.id}">
       <div class="line1">
-        <span class="dot gray"></span>
+        <span class="dot man" title="正在编辑">${seq || ""}</span>
         <div class="body">
-          <div class="title" style="margin-bottom:6px">${seq ? `<span class="seq">${seq}</span>` : ""}<span class="muted small">正在编辑</span></div>
+          <div class="title" style="margin-bottom:6px"><span class="muted small">正在编辑</span></div>
           <textarea data-f="title" rows="2" style="width:100%;box-sizing:border-box">${esc(it.title)}</textarea>
           <div class="meta" style="margin-top:6px;display:flex;gap:12px;flex-wrap:wrap">
             <label class="tiny muted">类型
               <select data-f="item_type">
-                ${["CONCLUSION", "QUESTION", "ACTION"].map((k) => `<option value="${k}" ${it.item_type === k ? "selected" : ""}>${TYPE_LABEL[k]}</option>`).join("")}
+                ${["CONCLUSION", "QUESTION", "ACTION"].map((k) => `<option value="${k}" ${it.item_type === k ? "selected" : ""}>${EDIT_LABEL[k]}</option>`).join("")}
               </select>
             </label>
             ${owner}

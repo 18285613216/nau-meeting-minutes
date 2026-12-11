@@ -1,8 +1,8 @@
 # -*- coding: utf-8 -*-
-"""v0.7.0 版面：分区外框、摘要标题框外、条目编号、术语统一。
+"""v0.7.0/0.7.1 版面：分区外框、摘要标题框外、条目编号、术语统一。
 
 这些是纯前端改动，用"检查模板里有没有关键结构"的方式守住，
-避免以后改 HTML 时把外框或编号弄丢（页面样式本身靠截图人工确认）。
+避免以后改 HTML 时把外框、编号、改名弄丢（页面样式本身靠截图人工确认）。
 """
 from pathlib import Path
 
@@ -29,8 +29,23 @@ def test_terms_renamed():
 
 
 def test_items_are_numbered():
+    """v0.7.1：序号在状态点里，不再单独一个 .seq 方块。"""
     html = DETAIL.read_text(encoding="utf-8")
-    assert 'class="seq"' in html
+    assert '<span class="dot ${dotCls}" title="${esc(dotTip)}">${seq || ""}</span>' in html
     assert "items.conclusions.map((it, i) => itemHtml(it, i + 1))" in html
     assert "items.questions.map((it, i) => itemHtml(it, i + 1))" in html
     assert "items.actions.map((it, i) => itemHtml(it, i + 1))" in html
+
+
+def test_card_no_longer_repeats_quote_or_type():
+    """v0.7.1：卡片里不再重复原文引用，也不再显示类型标签（看分区标题即可）。"""
+    html = DETAIL.read_text(encoding="utf-8")
+    assert 'it.quote ? `<div class="q">' not in html
+    assert '<span class="chip">${TYPE_LABEL[it.item_type]' not in html
+
+
+def test_edit_select_uses_formal_names():
+    """v0.7.1：编辑表单里类型下拉用正式叫法，"结论"显示为"已确定结论"。"""
+    html = DETAIL.read_text(encoding="utf-8")
+    assert 'const EDIT_LABEL = { CONCLUSION: "已确定结论"' in html
+    assert "${EDIT_LABEL[k]}" in html
