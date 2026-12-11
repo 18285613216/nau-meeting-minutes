@@ -224,8 +224,7 @@ function render(d) {
     <div class="stat"><b>${a.trace_partial ?? 0}</b> 条部分匹配</div>
     <div class="stat"><b>${a.trace_unverified ?? 0}</b> 条需人工核对</div>
     <div class="stat">耗时 <b>${a.cost_ms ?? 0}</b> ms</div>
-    <div class="stat">纪要版本 <b>v${d.minutes?.revision_no ?? 0}</b></div>
-    <div class="stat">${d.minutes?.saved_at ? "已保存 " + esc(d.minutes.saved_at.slice(11, 19)) : "尚未保存"}</div>` : "";
+    <div class="stat">纪要版本 <b>v${d.minutes?.revision_no ?? 0}</b></div>` : "";
 
   $("#summary").textContent = d.minutes?.summary || "还没有整理结果。点右上角“重新整理”。";
   const items = d.items || { conclusions: [], questions: [], actions: [] };
@@ -428,8 +427,7 @@ $("#btnSave").addEventListener("click", async () => {
     await api(`/api/v1/meetings/${id}/save`, { method: "POST" });
     setDirty(false);
     await reload();
-    btn.textContent = "已保存";
-    setTimeout(() => (btn.textContent = "保存"), 1200);
+    toast("已保存");
   } catch (e) {
     alert("保存失败：" + e.message + "（内容还在，不会丢，可以重试）");
     btn.textContent = "保存";

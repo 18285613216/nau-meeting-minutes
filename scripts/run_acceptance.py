@@ -455,6 +455,27 @@ def run_main_cases(base: str) -> None:
         f"删除={status_del} 再查={status_get} 在列表={mid_del in ids} 审计={d_audit}",
     )
 
+    # C16 彻底删除（v0.8.1）：子数据一条不留，只剩审计
+    mid_hard = create(base, "C16 彻底删除", "陈晨：这场会不要了。\n王悦：删吧。")
+    http("POST", base + f"/api/v1/meetings/{mid_hard}/analyze")
+    status_hard, _ = http("DELETE", base + f"/api/v1/meetings/{mid_hard}")
+    conn = sqlite3.connect(str(DATA / "acceptance_main.db"))
+    leftovers = {}
+    for table in ("minutes_item", "minutes", "meeting_analysis", "meeting_segment", "meeting_document", "meeting_transcript", "meeting_audio", "project_meeting"):
+        leftovers[table] = conn.execute(f"SELECT COUNT(*) FROM {table} WHERE meeting_id=?", (mid_hard,)).fetchone()[0]
+    h_audit = conn.execute(
+        "SELECT COUNT(*) FROM audit_log WHERE biz_type='meeting' AND action='DELETE_MEETING' AND biz_id=?",
+        (mid_hard,),
+    ).fetchone()[0]
+    conn.close()
+    record(
+        "C16",
+        "删除会议·彻底删除不留子数据",
+        "DELETE 200；8 张子表按 meeting_id 计数全为 0；留 DELETE_MEETING 审计",
+        status_hard == 200 and all(v == 0 for v in leftovers.values()) and h_audit >= 1,
+        f"删除={status_hard} 残留={sum(leftovers.values())} 审计={h_audit}",
+    )
+
 
 def run_fault_cases() -> None:
     # C11 Key 失效：友好提示 + 逐字稿不丢 + 可重试

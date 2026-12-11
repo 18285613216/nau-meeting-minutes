@@ -11,7 +11,7 @@ import re
 
 from datetime import datetime, timezone
 
-from sqlalchemy import func, select
+from sqlalchemy import delete as sa_delete, func, select, update as sa_update
 from sqlalchemy.orm import Session
 
 from app.config import settings
@@ -19,12 +19,16 @@ from app.db.models import (
     AuditLog,
     Meeting,
     MeetingAnalysis,
+    MeetingAudio,
     MeetingDocument,
     MeetingSegment,
+    MeetingTranscript,
     Minutes,
     MinutesItem,
     Project,
     ProjectMeeting,
+    Task,
+    TaskSuggestion,
 )
 from app.errors import ApiError, NotFound
 from app.services.provider import get_provider
@@ -159,15 +163,41 @@ def update_meeting(
 
 
 def delete_meeting(db: Session, meeting_id: int) -> dict:
-    """软删除：列表和详情都不再出现，但数据留在库里，误删还能救（真删由运维做）。"""
+    """彻底删除：逐字稿、分句、分析、纪要、条目、音频、项目关联一起清掉。
+
+    用户明确要"彻底删除"，所以不做软删除；但删之前先落一条审计，
+    记下会议名称和删了多少条数据，事后还能查到"什么时候删了什么"。
+    任务（Task）不是会议的子数据——那是跨会议的跟踪实体，只把来源置空。
+    """
     meeting = db.get(Meeting, meeting_id)
     if not meeting or meeting.deleted:
         raise NotFound("会议")
-    meeting.deleted = True
-    meeting.updated_at = _now()
-    db.add(AuditLog(biz_type="meeting", biz_id=meeting.id, action="DELETE_MEETING", detail={"title": meeting.title}))
+    title = meeting.title
+    counts = {
+        "segments": db.scalar(select(func.count()).select_from(MeetingSegment).where(MeetingSegment.meeting_id == meeting_id)) or 0,
+        "items": db.scalar(select(func.count()).select_from(MinutesItem).where(MinutesItem.meeting_id == meeting_id)) or 0,
+    }
+    # 音频实体文件也一并清掉（数据库记录先记住路径）
+    audio_files = [
+        Path(p) for p in db.scalars(select(MeetingAudio.stored_path).where(MeetingAudio.meeting_id == meeting_id)).all() if p
+    ]
+    for model in (MinutesItem, Minutes, MeetingAnalysis, MeetingSegment, MeetingTranscript, MeetingDocument, MeetingAudio, TaskSuggestion, ProjectMeeting):
+        db.execute(sa_delete(model).where(model.meeting_id == meeting_id))
+    db.execute(
+        sa_update(Task)
+        .where((Task.source_meeting_id == meeting_id) | (Task.last_meeting_id == meeting_id))
+        .values(source_meeting_id=None, last_meeting_id=None)
+    )
+    db.add(AuditLog(biz_type="meeting", biz_id=meeting_id, action="DELETE_MEETING", detail={"title": title, "hard": True, **counts}))
+    db.delete(meeting)
     db.commit()
-    return {"id": meeting.id, "deleted": True}
+    for f in audio_files:                     # 文件删不掉不影响会议删除成功
+        try:
+            if f.is_file():
+                f.unlink()
+        except OSError:
+            pass
+    return {"id": meeting_id, "deleted": True, "hard": True}
 
 
 _NON_NAME = re.compile(r"(会议|时间|形式|地点|主题|议题|人员|记录|主持|参会|日期|议程)$")

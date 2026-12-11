@@ -83,3 +83,14 @@ def test_v08_index_has_delete_and_autofill():
     assert 'id="fParticipants"' in index and "/api/v1/meetings/prefill" in index
     assert 'id="btnInfo"' in detail and "会议信息" in detail
     assert "white-space:pre-wrap" in detail
+
+
+def test_v081_delete_ux_and_autosave():
+    """v0.8.1：全选是蓝色主按钮、没有重复的取消、新建后自动保存、详情不再显示保存状态。"""
+    index = (Path(__file__).resolve().parents[1] / "web" / "index.html").read_text(encoding="utf-8")
+    detail = (Path(__file__).resolve().parents[1] / "web" / "detail.html").read_text(encoding="utf-8")
+    assert 'class="btn primary small" id="btnSelAll"' in index
+    assert 'id="btnSelCancel"' not in index
+    assert "/save`" in index                            # 新建后自动保存
+    assert "尚未保存" not in detail
+    assert "已保存 " not in detail

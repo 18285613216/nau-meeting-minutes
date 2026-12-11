@@ -10,7 +10,10 @@
 from __future__ import annotations
 
 from fastapi.testclient import TestClient
+from sqlalchemy import func, select
 
+from app.db.base import SessionLocal
+from app.db.models import MeetingDocument, MeetingSegment, Minutes, MinutesItem
 from app.main import app
 
 CONTENT_WITH_HEAD = """AI 应用实践分享会筹备会议
@@ -89,6 +92,12 @@ def test_delete_meeting_hides_it():
         assert c.get(f"/api/v1/meetings/{m['id']}").status_code == 404
         listed = c.get("/api/v1/meetings?limit=100").json()["data"]["items"]
         assert all(x["id"] != m["id"] for x in listed)
+
+        # 彻底删除：子数据一条都不该留
+        with SessionLocal() as db:
+            for model in (MeetingSegment, MeetingDocument, Minutes, MinutesItem):
+                n = db.scalar(select(func.count()).select_from(model).where(model.meeting_id == m["id"]))
+                assert n == 0, f"{model.__tablename__} 还剩 {n} 条"
 
         # 再删一次：明确报"找不到"，而不是假装成功
         assert c.delete(f"/api/v1/meetings/{m['id']}").status_code == 404

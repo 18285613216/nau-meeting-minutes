@@ -12,8 +12,8 @@
     <div class="logo">会议<span>纪要</span>助手</div>
     <span class="badge gray small" id="modeBadge">连接中…</span>
     <div class="spacer"></div>
-    <button class="btn danger" id="btnDel">删除会议</button>
     <button class="btn primary" id="btnNew">＋ 新建会议</button>
+    <button class="btn danger" id="btnDel">删除会议</button>
   </div>
 </header>
 
@@ -26,9 +26,8 @@
   </div>
   <div class="selbar hidden" id="selBar">
     <span id="selCount">已选 0 场</span>
-    <button class="btn ghost small" id="btnSelAll">全选</button>
+    <button class="btn primary small" id="btnSelAll">全选</button>
     <button class="btn danger small" id="btnSelDel">删除选中</button>
-    <button class="btn ghost small" id="btnSelCancel">取消</button>
   </div>
   <div class="mt-list" id="list"></div>
   <div class="empty hidden" id="empty">还没有会议。点右上角“新建会议”，把一段逐字稿粘进去试试。</div>
@@ -84,6 +83,13 @@ async function loadHealth() {
 let selMode = false;
 const picked = new Set();
 
+function syncPick(el, on) {
+  const cid = Number(el.dataset.id);
+  if (on) picked.add(cid); else picked.delete(cid);
+  el.classList.toggle("picked", on);
+  updateSelCount();
+}
+
 function updateSelCount() {
   $("#selCount").textContent = `已选 ${picked.size} 场`;
 }
@@ -122,15 +128,20 @@ function renderList(items, total) {
       </div>`;
   }).join("");
   document.querySelectorAll(".mt-item").forEach((el) => {
+    const cb = el.querySelector(".pick");
+    if (cb) {
+      // 复选框自己处理勾选：不 preventDefault，让浏览器先把勾打上，再同步状态
+      cb.addEventListener("click", (e) => {
+        e.stopPropagation();
+        syncPick(el, cb.checked);
+      });
+    }
     el.addEventListener("click", (e) => {
       if (selMode) {
-        e.preventDefault();
-        const cid = Number(el.dataset.id);
-        if (picked.has(cid)) picked.delete(cid); else picked.add(cid);
-        el.classList.toggle("picked", picked.has(cid));
-        const cb = el.querySelector(".pick");
-        if (cb) cb.checked = picked.has(cid);
-        updateSelCount();
+        if (e.target.classList.contains("pick")) return;   // 上面已处理
+        const next = !picked.has(Number(el.dataset.id));
+        if (cb) cb.checked = next;
+        syncPick(el, next);
         return;
       }
       if (e.target.tagName === "A") return;
@@ -153,7 +164,6 @@ async function loadList() {
 
 $("#q").addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(loadList, 250); });
 $("#btnDel").addEventListener("click", () => setSelMode(!selMode));
-$("#btnSelCancel").addEventListener("click", () => setSelMode(false));
 $("#btnSelAll").addEventListener("click", () => {
   document.querySelectorAll(".mt-item").forEach((el) => picked.add(Number(el.dataset.id)));
   loadList();
@@ -186,12 +196,30 @@ function toast(msg) {
   clearTimeout(el._t);
   el._t = setTimeout(() => (el.className = "toast"), 4000);
 }
+let creating = false;          // 正在创建：取消按钮先禁用，避免"点了取消还在建"
+
+function resetCreateBtn() {
+  const btn = $("#btnCreate");
+  btn.disabled = false;
+  btn.textContent = "创建并整理";
+  btn.innerHTML = "创建并整理";
+  creating = false;
+}
+
 $("#btnNew").addEventListener("click", () => {
   $("#mask").classList.remove("hidden");
+  $("#fErr").textContent = "";
+  $("#btnCancel").disabled = false;
+  resetCreateBtn();                                // 上次失败/卡住的按钮状态清掉
   ["#fTitle", "#fDate", "#fParticipants"].forEach((sel) => { $(sel).value = ""; delete $(sel).dataset.auto; });
+  $("#fContent").value = "";
   $("#fContent").focus();
 });
-$("#btnCancel").addEventListener("click", () => $("#mask").classList.add("hidden"));
+$("#btnCancel").addEventListener("click", () => {
+  if (creating) return;                 // 正在创建时不允许取消（按钮此时也是禁用态）
+  resetCreateBtn();
+  $("#mask").classList.add("hidden");
+});
 
 function fillIfAuto(sel, val) {
   if (!val) return;
@@ -225,7 +253,8 @@ $("#btnCreate").addEventListener("click", async () => {
   const content = $("#fContent").value.trim();
   $("#fErr").textContent = "";
   if (!content) { $("#fErr").textContent = "请先粘贴逐字稿"; return; }
-  btn.disabled = true; btn.innerHTML = '<span class="spin"></span> 创建并整理中…';
+  creating = true;
+  btn.disabled = true; $("#btnCancel").disabled = true; btn.innerHTML = '<span class="spin"></span> 创建并整理中…';
   try {
     const m = await api("/api/v1/meetings", {
       method: "POST",
@@ -237,10 +266,15 @@ $("#btnCreate").addEventListener("click", async () => {
       }),
     });
     await api(`/api/v1/meetings/${m.id}/analyze`, { method: "POST" });
+    // 新建即保存：用户不用再点一次「保存」，也不会出现"还没保存"的状态
+    try { await api(`/api/v1/meetings/${m.id}/save`, { method: "POST" }); } catch (e) { /* 保存失败不影响看结果 */ }
+    creating = false;
     location.href = `/detail.html?id=${m.id}`;
   } catch (e) {
+    creating = false;
+    $("#btnCancel").disabled = false;
     $("#fErr").textContent = e.message;
-    btn.disabled = false; btn.textContent = "创建并整理";
+    resetCreateBtn();
   }
 });
 
