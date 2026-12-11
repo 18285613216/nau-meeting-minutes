@@ -99,17 +99,30 @@ cd D:\NAU-AI-Camp\reference\nau-camp-project-demo\backend
 
 ---
 
-## 五、S0.4 前端：不装 Node，直接定（10 分钟）
+## 五、S0.4 前端：提交物不依赖 Node（10 分钟）
 
-事实：Node 完全没装；官方 demo 的 `frontend/node_modules` 是讲师机器拷来的，本机 `npm run dev` 起不来（缺 node.exe）。
+事实：一开始 Node 完全没装；官方 demo 的 `frontend/node_modules` 是从讲师机器拷来的**残缺副本**（缺 `rolldown`），直接 `vite` 起不来。
 
-**决定：走 docs/03 已选的原生 HTML + CSS + JS，由 FastAPI 直接托管静态文件。**
+**决定（不变）：走 docs/03 已选的原生 HTML + CSS + JS，由 FastAPI 直接托管静态文件。**
 理由（写进 README，答辩会被问）：
 1. 评分有"照 README 能否独立启动 10 分"——启动步骤只有 `uvicorn` 一条，没有 npm、没有 build，失败概率最低；
 2. 评委机器上不用先装 Node；断网也能跑；
 3. 我们只有 4 个页面（列表 / 详情 / 校对 / 项目台账），原生 JS 完全够；省下的时间全砸在"事实准确 + 溯源"上。
 
-如果以后非要 Vue：`winget install -e --id OpenJS.NodeJS.LTS`，且 `node -v` 必须 ≥ 20.19 才能跑 vite 8；`npm ci` 要联网。**Step 0 阶段不要选它。**
+### 但 Node 还是装了（2026-12-11 14:18，用户要求）
+
+```powershell
+winget install -e --id OpenJS.NodeJS.LTS      # 实测装到 v26.15.0 / npm 11.21.3
+```
+
+> 注意：`--scope user` 对 NodeJS 包不生效，会报 `No applicable installer found`；去掉 scope 参数走管理员安装即可。
+
+**装它的唯一用途：跑官方 demo 前端做对照**（Vue 3 + Vite 8 + Element Plus），不是提交物依赖。
+
+实测：`cd reference\...\frontend && npm install --registry=https://registry.npmmirror.com`
+（补 91 个包，6 秒）→ `node node_modules/vite/bin/vite.js --port 5173` → **HTTP 200，页面标题「AI协同开发实战训练营」**。
+
+**结论：Node 是"看官方前端长什么样"的望远镜，不是"我们必须用 Vue"的理由。** 提交物里 `app\web\` 仍是原生页面，README 的启动步骤仍然只有 Python。
 
 ---
 
@@ -216,7 +229,7 @@ cd D:\NAU-AI-Camp\app
 | S0.1 | 目录归位到 `D:\NAU-AI-Camp`，两个 demo 复制进 `reference\`（711M + 120K） | 完成 | `ls` 结构 |
 | S0.2 | `winget install Python.Python.3.12 --scope user` → **3.12.10**；venv 建在 `app\.venv` | 完成 | `evidence/env.txt` |
 | S0.3 | 依赖安装 34 个包（清华源，约 40 秒）；`run.py` 起服务 | 完成 | — |
-| S0.4 | 原生 HTML 由 FastAPI 托管，**未安装 Node** | 完成 | `/` 返回 `text/html` 4293B |
+| S0.4 | 原生 HTML 由 FastAPI 托管；另装 Node 26.15.0 **仅用于跑官方前端对照** | 完成 | `/` 200；demo 前端 5173 → 200 |
 | S0.5 | **C 方案跑通**：faster-whisper 1.2.1 + small/int8 + CPU | 完成 | `evidence/asr_probe.json` |
 | S0.6 | 无 Key → 程序走 mock 模式，`/health` 显示 `llm_mode: mock` | 部分（等 Key） | `evidence/api_health.json` |
 | S0.7 | 5 份证据落盘 + 本文件 + 日志 | 完成 | `evidence\` |

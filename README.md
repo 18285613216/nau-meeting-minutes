@@ -118,6 +118,7 @@ D:\NAU-AI-Camp\
 | 模型下载卡住 | 必须设 `HF_ENDPOINT=https://hf-mirror.com`（huggingface.co 国内直连不通） |
 | 控制台中文乱码 | 用 `start.bat` 启动，或先 `chcp 65001` |
 | pip 安装很慢 | 加 `-i https://pypi.tuna.tsinghua.edu.cn/simple` |
+| 需要装 Node 吗？ | **提交物不需要**，启动只要 Python。本机装了 Node 26 只是为了跑 `reference\` 里的官方 Vue 前端做交互对照 |
 
 ---
 
