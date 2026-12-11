@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>项目 · 会议纪要助手</title>
+<link rel="stylesheet" href="/app.css" />
+<style>
+  body.projects { background: var(--bg); }
+  .layout { display: grid; grid-template-columns: 300px 1fr; gap: 16px; align-items: start; }
+  .card { background: #fff; border: 1px solid var(--line); border-radius: var(--radius); }
+  .card .hd { padding: 12px 14px; border-bottom: 1px solid var(--line); display: flex; align-items: center; gap: 8px; }
+  .card .hd b { font-size: 15px; }
+  .plist { padding: 6px; }
+  .pitem { padding: 10px 12px; border-radius: 8px; cursor: pointer; }
+  .pitem:hover { background: #f5f7fb; }
+  .pitem.on { background: #eef4ff; }
+  .pitem .n { font-weight: 600; }
+  .pitem .m { font-size: 12.5px; color: var(--muted); margin-top: 2px; }
+  .pnew { display: flex; gap: 6px; padding: 8px 10px 12px; }
+  .stat-row { display: flex; gap: 10px; flex-wrap: wrap; }
+  .s-card { flex: 1; min-width: 110px; background: #fff; border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 12px; }
+  .s-card b { display: block; font-size: 22px; line-height: 1.2; }
+  .s-card span { font-size: 12px; color: var(--muted); }
+  .mtl { padding: 6px 14px 10px; }
+  .mrow { display: flex; gap: 12px; align-items: flex-start; padding: 12px 0; border-bottom: 1px dashed var(--line); }
+  .mrow:last-child { border-bottom: 0; }
+  .seq { width: 30px; height: 30px; border-radius: 50%; background: var(--brand); color: #fff; font-size: 13px; display: flex; align-items: center; justify-content: center; flex: none; }
+  .mrow .t { font-weight: 600; }
+  .mrow .m { font-size: 12.5px; color: var(--muted); margin-top: 3px; }
+  .chip { font-size: 12px; padding: 1px 8px; border-radius: 999px; background: #eef1f6; color: #47526b; }
+  .chip.ok { background: #e6f7ec; color: #16794a; }
+  .chip.wait { background: #fff4e5; color: #9a6100; }
+</style>
+</head>
+<body class="projects">
+<header class="top">
+  <div class="wrap">
+    <a class="logo" href="/">会议<span>纪要</span>助手</a>
+    <span class="badge gray small">项目</span>
+    <div class="spacer"></div>
+    <a class="btn ghost small" href="/">← 返回会议列表</a>
+    <a class="btn ghost small" href="/tasks.html">任务跟踪</a>
+  </div>
+</header>
+<main class="wrap" style="padding-top:18px;padding-bottom:28px">
+  <div class="layout">
+    <section class="card">
+      <div class="hd"><b>项目列表</b><span class="tiny muted" id="pcount"></span></div>
+      <div class="plist" id="plist"></div>
+      <div class="pnew">
+        <input class="input" id="pname" placeholder="新项目名称" style="flex:1">
+        <button class="btn primary small" id="padd">新建</button>
+      </div>
+    </section>
+
+    <section id="detail" class="hidden">
+      <div class="card" style="margin-bottom:14px">
+        <div class="hd">
+          <b id="dname"></b>
+          <span class="tiny muted" id="ddesc"></span>
+          <div class="spacer"></div>
+          <button class="btn ghost small" id="dedit">编辑</button>
+        </div>
+        <div style="padding:12px 14px">
+          <div class="stat-row" id="dstats"></div>
+          <p class="tiny muted" style="margin:10px 0 0" id="dhint"></p>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="hd">
+          <b>会议时间线</b><span class="tiny muted">按项目内顺序排列，点标题回到那一场</span>
+          <div class="spacer"></div>
+          <select class="input" id="moveme" style="width:210px"><option value="">把别的会议移进来…</option></select>
+        </div>
+        <div class="mtl" id="mtl"></div>
+      </div>
+    </section>
+    <section id="empty" class="card" style="padding:28px;text-align:center;color:var(--muted)">左边选一个项目，或先新建一个</section>
+  </div>
+</main>
+
+<script>
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const api = async (url, opt) => {
+  const r = await fetch(url, opt);
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || (j && j.code !== 0)) throw new Error((j && (j.detail || j.message)) || `请求失败 ${r.status}`);
+  return j.data;
+};
+let cur = null;
+
+async function loadList(selectId) {
+  const d = await api("/api/v1/projects");
+  $("#pcount").textContent = `${d.items.length} 个项目`;
+  if (!d.items.length) { $("#plist").innerHTML = '<p class="tiny muted" style="padding:10px 12px">还没有项目</p>'; return; }
+  $("#plist").innerHTML = d.items.map((p) => `
+    <div class="pitem ${p.id === selectId ? "on" : ""}" data-id="${p.id}">
+      <div class="n">${esc(p.name)}</div>
+      <div class="m">${p.meeting_count} 场会议 · ${p.tasks.total} 条任务${p.pending_suggestions ? ` · <b style="color:#9a6100">待确认 ${p.pending_suggestions}</b>` : ""}</div>
+    </div>`).join("");
+  $("#plist").querySelectorAll(".pitem").forEach((el) => el.onclick = () => openProject(Number(el.dataset.id)));
+  const target = selectId || Number(new URLSearchParams(location.search).get("id")) || d.items[0].id;
+  openProject(target);
+}
+
+async function openProject(id) {
+  cur = id;
+  document.querySelectorAll(".pitem").forEach((el) => el.classList.toggle("on", Number(el.dataset.id) === id));
+  const d = await api(`/api/v1/projects/${id}`);
+  $("#empty").classList.add("hidden");
+  $("#detail").classList.remove("hidden");
+  $("#dname").textContent = d.project.name;
+  $("#ddesc").textContent = d.project.description || "";
+  const t = d.tasks;
+  const row1 = [["会议", d.meetings.length], ["结论", d.items.conclusion],
+                ["待确认议题", d.items.question], ["行动项", d.items.action]]
+    .map(([k, v]) => `<div class="s-card"><b>${v}</b><span>${k}</span></div>`).join("");
+  const row2 = [["任务总数", t.total], ["待办", t.TODO], ["进行中", t.DOING],
+                ["已完成", t.DONE], ["已取消", t.CANCELLED]]
+    .map(([k, v]) => `<div class="s-card"><b>${v}</b><span>${k}</span></div>`).join("");
+  $("#dstats").innerHTML = `<div class="stat-row">${row1}</div><div class="stat-row" style="margin-top:10px">${row2}</div>`;
+  $("#dhint").innerHTML = d.pending_suggestions
+    ? `有 <b style="color:#9a6100">${d.pending_suggestions}</b> 条任务更新建议待确认（下一版接入）`
+    : `任务沉淀：共 ${t.total} 条，全部来自本项目的会议纪要；<a href="/tasks.html">去任务页处理</a>`;
+
+  $("#mtl").innerHTML = d.meetings.length ? d.meetings.map((m) => `
+    <div class="mrow">
+      <div class="seq">${m.seq}</div>
+      <div style="flex:1">
+        <div class="t"><a href="/detail.html?id=${m.id}">${esc(m.title)}</a></div>
+        <div class="m">${esc(m.meeting_date || "未填时间")} · ${esc((m.participants || []).join("、") || "未识别参会人")}</div>
+        <div class="m">
+          <span class="chip ${m.analyzed ? "ok" : ""}">${m.analyzed ? "已整理" : "未整理"}</span>
+          结论 ${m.conclusion} · 待确认 ${m.question} · 行动项 ${m.action}
+        </div>
+      </div>
+      <a class="btn ghost small" href="/detail.html?id=${m.id}">查看 →</a>
+    </div>`).join("") : '<p class="tiny muted" style="padding:12px 0">这个项目还没有会议</p>';
+}
+
+$("#padd").onclick = async () => {
+  const name = $("#pname").value.trim();
+  if (!name) return alert("先填项目名称");
+  const p = await api("/api/v1/projects", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({name})});
+  $("#pname").value = "";
+  await loadList(p.id);
+};
+
+async function loadMoveOptions() {
+  const d = await api("/api/v1/meetings");
+  const sel = $("#moveme");
+  sel.innerHTML = '<option value="">把别的会议移进来…</option>' +
+    d.items.map((m) => `<option value="${m.id}">${esc(m.title)}</option>`).join("");
+}
+
+$("#moveme").onchange = async (e) => {
+  const id = Number(e.target.value);
+  if (!id) return;
+  await api(`/api/v1/projects/${cur}/meetings`, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({meeting_id: id})});
+  e.target.value = "";
+  await loadList(cur);
+};
+
+$("#dedit").onclick = async () => {
+  const d = await api(`/api/v1/projects/${cur}`);
+  const name = prompt("项目名称", d.project.name);
+  if (name === null) return;
+  const desc = prompt("项目说明（可留空）", d.project.description || "");
+  if (desc === null) return;
+  await api(`/api/v1/projects/${cur}`, {method: "PATCH", headers: {"Content-Type": "application/json"}, body: JSON.stringify({name, description: desc})});
+  await loadList(cur);
+};
+
+loadList();
+loadMoveOptions();
+</script>
+</body>
+</html>

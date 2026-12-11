@@ -38,6 +38,7 @@ from app.services.provider.base import ProviderError
 from app.services.dates import resolve_due_date
 from app.services.segmenter import content_hash, split_segments, speakers
 from app.services.trace import best_guess, locate
+from app.services import projects as project_svc
 
 
 def _now() -> datetime:
@@ -97,9 +98,10 @@ def create_meeting(
                 char_end=seg.char_end,
             )
         )
-    if project_id:
-        next_seq = db.scalar(select(func.max(ProjectMeeting.seq)).where(ProjectMeeting.project_id == project_id)) or 0
-        db.add(ProjectMeeting(project_id=project_id, meeting_id=meeting.id, seq=next_seq + 1))
+    # T2：每场会议都必须属于一个项目，没指定就落到默认项目
+    pid = project_id or project_svc.ensure_default(db).id
+    next_seq = db.scalar(select(func.max(ProjectMeeting.seq)).where(ProjectMeeting.project_id == pid)) or 0
+    db.add(ProjectMeeting(project_id=pid, meeting_id=meeting.id, seq=next_seq + 1))
 
     db.commit()
     db.refresh(meeting)
@@ -616,6 +618,7 @@ def get_detail(db: Session, meeting_id: int) -> dict:
             "participants": meeting.participants or [],
             "created_at": meeting.created_at.isoformat() if meeting.created_at else None,
         },
+        "project": project_svc.neighbors(db, meeting_id),
         "content": doc.content if doc else "",
         "char_count": doc.char_count if doc else 0,
         "segments": [
