@@ -277,3 +277,28 @@ mark { background: #fff2a8; padding: 0 1px; border-radius: 3px; }
   background: #e8eefc; color: #1d4ed8; border-radius: 6px; font-size: 12px; }
 .spk input { width: 110px; height: 28px; padding: 0 8px; border: 1px solid var(--line); border-radius: 6px; font-size: 13px; }
 
+/* ---------------- v1.4.0：详情页双栏各自滚动 ----------------
+   左边：摘要/音频固定，三个清单共用一条滚动条；右边：原文面板内部滚动。
+   两栏高度一致、底部对齐，定位原文时整页不再上下跳。 */
+html:has(body.detail) { overflow: hidden; }
+body.detail { overflow: hidden; }
+body.detail main.wrap { height: calc(100vh - 60px); display: flex; flex-direction: column; overflow: hidden; padding-bottom: 14px; }
+body.detail .grid-2 { flex: 1; min-height: 0; align-items: stretch; }
+body.detail .main-col { display: flex; flex-direction: column; min-height: 0; gap: 14px; }
+body.detail .main-col > .panel { margin: 0; flex: none; }
+body.detail .items-scroll { flex: 1; min-height: 0; overflow-y: scroll; overflow-x: hidden;
+  display: flex; flex-direction: column; gap: 14px; padding-right: 8px; padding-bottom: 6px; scrollbar-gutter: stable; }
+body.detail .items-scroll > .panel { margin: 0; }
+body.detail .side { overflow-y: auto; min-height: 0; }
+body.detail .side .card.side-src { position: static; max-height: none; flex: 1; min-height: 0; }
+body.detail ::-webkit-scrollbar { width: 8px; height: 8px; }
+body.detail ::-webkit-scrollbar-thumb { background: #d4d9e3; border-radius: 8px; }
+body.detail ::-webkit-scrollbar-track { background: transparent; }
+
+@media (max-width: 900px) {
+  body.detail { overflow: auto; }
+  body.detail main.wrap { height: auto; overflow: visible; }
+  body.detail .main-col, body.detail .side { overflow: visible; }
+  body.detail .items-scroll { overflow: visible; padding-right: 0; }
+}
+

@@ -6,7 +6,7 @@
 <title>会议详情 · 会议纪要助手</title>
 <link rel="stylesheet" href="/app.css" />
 </head>
-<body>
+<body class="detail">
 <header class="top">
   <div class="wrap">
     <a class="logo" href="/">会议<span>纪要</span>助手</a>
@@ -70,6 +70,7 @@
         </div>
       </section>
 
+      <div class="items-scroll" id="itemsScroll">
       <section class="panel">
         <div class="panel-head">
           <h3>已确定结论 <span class="n" id="nC"></span></h3>
@@ -93,6 +94,7 @@
         </div>
         <div id="actions" class="panel-body"></div>
       </section>
+      </div>
     </div>
 
     <aside class="side">
@@ -451,7 +453,11 @@ function focusTranscript(el) {
   }
   if (!target) return;
   target.classList.add("flash");
-  target.scrollIntoView({ block: "center", behavior: "smooth" });
+  // v1.4.0：只滚原文面板内部，绝不让整页跟着跳（scrollIntoView 会连带滚文档）
+  const tr = target.getBoundingClientRect();
+  const br = box.getBoundingClientRect();
+  const delta = (tr.top - br.top) - (br.height / 2 - tr.height / 2);
+  box.scrollTo({ top: Math.max(0, box.scrollTop + delta), behavior: "smooth" });
 }
 
 $("#btnSave").addEventListener("click", async () => {
