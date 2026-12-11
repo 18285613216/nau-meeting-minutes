@@ -205,5 +205,8 @@ mark { background: #fff2a8; padding: 0 1px; border-radius: 3px; }
   border: 1px solid var(--line); border-radius: 10px; background: #fbfbfd;
   padding: 12px 14px; line-height: 1.85;
 }
+/* v0.7.3：摘要双击可编辑，用文本光标给一点提示 */
+.summary-box { cursor: text; }
+.summary-box:hover { border-color: #cfd6e4; }
 .panel-body { display: flex; flex-direction: column; gap: 8px; }
 .panel-body .item { margin-bottom: 0; }

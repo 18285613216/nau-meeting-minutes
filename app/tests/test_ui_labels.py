@@ -51,11 +51,14 @@ def test_edit_select_uses_short_names():
     assert "${EDIT_LABEL[k]}" in html
 
 
-def test_summary_has_no_edit_button():
-    """v0.7.2：摘要在界面上不再提供编辑入口（后端 PATCH 接口保留给接口层使用）。"""
+def test_summary_edit_by_double_click():
+    """v0.7.2/0.7.3：摘要不挂「编辑」按钮，双击摘要框进入编辑，Esc 退出。"""
     html = DETAIL.read_text(encoding="utf-8")
-    assert "btnEditSummary" not in html
-    assert "summaryInput" not in html
+    assert "btnEditSummary" not in html                     # 没有常驻的编辑按钮
+    assert 'id="summary" title="双击可编辑摘要"' in html
+    assert '$("#summary").addEventListener("dblclick", openSummaryEdit)' in html
+    assert 'if (e.key === "Escape") closeSummaryEdit();' in html
+    assert 'id="summaryEdit" class="hidden"' in html
 
 
 def test_source_key_is_humanized():
@@ -63,3 +66,10 @@ def test_source_key_is_humanized():
     html = DETAIL.read_text(encoding="utf-8")
     assert '`第 ${Number(segNo[1])} 句`' in html
     assert "原文分句编号：" in html
+
+
+def test_manual_item_clears_source_key():
+    """v0.7.3：点人工条目时，右上角不能再留着上一条的"第 N 句"。"""
+    html = DETAIL.read_text(encoding="utf-8")
+    assert '$("#srcKey").textContent = "无原文";' in html
+    assert '$("#srcKey").textContent = "未定位";' in html

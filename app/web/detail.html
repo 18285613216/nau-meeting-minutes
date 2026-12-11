@@ -37,7 +37,14 @@
         <div class="panel-head">
           <h3>会议摘要</h3>
         </div>
-        <div class="summary-box" id="summary">还没有整理结果。点右上角“重新整理”。</div>
+        <div class="summary-box" id="summary" title="双击可编辑摘要">还没有整理结果。点右上角“重新整理”。</div>
+        <div id="summaryEdit" class="hidden" style="margin-top:10px">
+          <textarea id="summaryInput" rows="5" style="width:100%;box-sizing:border-box"></textarea>
+          <div class="row" style="margin-top:8px;justify-content:flex-end">
+            <button class="btn ghost small" id="btnCancelSummary">取消</button>
+            <button class="btn small" id="btnSaveSummary">确定</button>
+          </div>
+        </div>
       </section>
 
       <section class="panel">
@@ -361,10 +368,20 @@ async function showSource(el) {
   document.querySelectorAll(".item").forEach((x) => x.classList.remove("active"));
   el.classList.add("active");
   const cur = findItem(el.dataset.id);
-  if (cur && (cur.trace_status === "MANUAL" || !cur.quote)) {
+  if (cur && cur.trace_status === "MANUAL") {
+    $("#srcKey").textContent = "无原文";
+    $("#srcKey").title = "人工添加的条目没有原文分句可定位";
     $("#srcHint").classList.remove("hidden");
     $("#srcBody").classList.add("hidden");
     $("#srcHint").textContent = "这条是人工添加的，没有原文出处。想核对来源请用 AI 整理出的条目。";
+    return;
+  }
+  if (cur && !cur.quote) {
+    $("#srcKey").textContent = "未定位";
+    $("#srcKey").title = "模型没给出这句的引用，所以定位不到具体分句；请在右侧「完整逐字稿」里自行核对";
+    $("#srcHint").classList.remove("hidden");
+    $("#srcBody").classList.add("hidden");
+    $("#srcHint").textContent = "这条没有可定位的原文引用。可能模型没给出引用，或是人工添加后又改过内容——请以「完整逐字稿」为准自行核对。";
     return;
   }
   try {
@@ -374,7 +391,9 @@ async function showSource(el) {
     const segKey = s.quote_seg_key || "";
     const segNo = segKey.match(/(\d+)/);
     $("#srcKey").textContent = segNo ? `第 ${Number(segNo[1])} 句` : "未定位";
-    $("#srcKey").title = segKey ? `原文分句编号：${segKey}（逐字稿里的第 ${Number(segNo ? segNo[1] : 0)} 句）` : "";
+    $("#srcKey").title = segKey
+      ? `原文分句编号：${segKey}（逐字稿里的第 ${Number(segNo[1])} 句）`
+      : "未定位：这条没有对应的原文分句，请在「完整逐字稿」里自行核对";
     const seg = s.segment_text || "";
     const q = s.quote || "";
     let html = esc(seg);
@@ -466,6 +485,35 @@ function toast(msg) {
 }
 
 $("#btnExport").addEventListener("click", exportMinutes);
+
+// ---- 摘要：双击进入编辑。界面上不放「编辑」按钮，避免和「重新整理」抢入口
+function openSummaryEdit() {
+  if (!$("#summaryEdit").classList.contains("hidden")) return;
+  $("#summaryInput").value = DATA?.minutes?.summary || "";
+  $("#summaryEdit").classList.remove("hidden");
+  $("#summaryInput").focus();
+  $("#summaryInput").setSelectionStart($("#summaryInput").value.length);
+}
+function closeSummaryEdit() {
+  $("#summaryEdit").classList.add("hidden");
+}
+$("#summary").addEventListener("dblclick", openSummaryEdit);
+$("#summaryInput").addEventListener("keydown", (e) => {
+  if (e.key === "Escape") closeSummaryEdit();
+  if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) $("#btnSaveSummary").click();
+});
+$("#btnCancelSummary").addEventListener("click", closeSummaryEdit);
+$("#btnSaveSummary").addEventListener("click", async () => {
+  try {
+    await api(`/api/v1/meetings/${id}/summary`, { method: "PATCH", body: JSON.stringify({ summary: $("#summaryInput").value }) });
+    closeSummaryEdit();
+    setDirty(true);
+    await reload();
+    toast("摘要已更新（记得点右上角「保存」）");
+  } catch (e) {
+    alert("保存摘要失败：" + e.message + "（内容还在，可以重试）");
+  }
+});
 
 $("#btnReanalyze").addEventListener("click", async () => {
   if (dirty && !confirm("重新整理会生成新版本纪要，当前未保存的修改会丢。继续？")) return;
