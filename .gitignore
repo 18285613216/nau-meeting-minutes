@@ -23,3 +23,4 @@ reference/
 *key*.txt
 acceptance_*.db
 c11probe.db
+*.log
