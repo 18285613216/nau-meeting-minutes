@@ -11,7 +11,7 @@
   <div class="wrap">
     <a class="logo" href="/">会议<span>纪要</span>助手</a>
     <span class="badge gray small" id="modeBadge">…</span>
-    <span class="badge danger small hidden" id="dirtyBadge">未保存</span>
+    <!-- v0.8.2：不再显示"未保存"角标，保存状态只靠右上角保存动作和导出前的提醒 -->
     <div class="spacer"></div>
     <a class="btn ghost" href="/">← 返回列表</a>
     <button class="btn ghost" id="btnExport">导出</button>
@@ -112,7 +112,6 @@ let DATA = null;
 
 function setDirty(on) {
   dirty = on;
-  $("#dirtyBadge").classList.toggle("hidden", !on);
   document.title = `${DATA?.meeting?.title || "会议详情"}${on ? " *" : ""} · 会议纪要助手`;
 }
 window.addEventListener("beforeunload", (e) => {
@@ -135,10 +134,20 @@ const EDIT_LABEL = { CONCLUSION: "已确定", QUESTION: "待确认", ACTION: "�
 const TRACE_TEXT = { OK: "原文可定位", PARTIAL: "原文部分匹配", UNVERIFIED: "未找到原文，请人工核对", MANUAL: "人工添加" };
 const TRACE_CLS = { OK: "ok", PARTIAL: "warn", UNVERIFIED: "danger" };
 
+const FIELD_STATUS = { CONFIRMED: "已确定", RELATIVE: "待确认", TBD: "待确认", UNKNOWN: "未提及" };
+
+// 负责人 / 截止时间：纯文本内容 + 一个说清"这条到底定没定"的状态框
+function fieldLine(label, value, status) {
+  const st = status || (value ? "CONFIRMED" : "UNKNOWN");
+  const text = FIELD_STATUS[st] || "未提及";
+  const cls = st === "CONFIRMED" ? "st-ok" : st === "UNKNOWN" ? "st-none" : "st-tbd";
+  return `<div class="ft"><span class="ft-k">${label}</span><span class="ft-v">${value ? esc(value) : "—"}</span><span class="ft-s ${cls}">${text}</span></div>`;
+}
+
 function itemHtml(it, seq = 0) {
   const t = it.trace_status || "UNVERIFIED";
-  const owner = it.owner_name ? `<span class="chip a">${esc(it.owner_name)}</span>` : `<span class="chip">负责人待确认</span>`;
-  const due = it.due_date ? `<span class="chip q">${esc(it.due_date)}</span>` : `<span class="chip">时间待确认</span>`;
+  const owner = fieldLine("负责人", it.owner_name, it.owner_status);
+  const due = fieldLine("截止时间", it.due_date, it.due_date_status);
   const traceBadge = t === "OK" ? "" : `<span class="badge ${TRACE_CLS[t] || "gray"}">${TRACE_TEXT[t]}</span>`;
   // v0.6.0 置信度：放在每张卡片右下角。人工条目没有模型置信度，单独标"人工添加"
   const conf = Number(it.confidence || 0);
@@ -153,13 +162,15 @@ function itemHtml(it, seq = 0) {
   // v0.7.1：序号直接放进（放大的）状态点里，省掉一个单独的小方块
   const dotCls = t === "MANUAL" ? "man" : (TRACE_CLS[t] || "warn");
   const dotTip = t === "MANUAL" ? "人工添加，无原文出处" : TRACE_TEXT[t];
-  const metaBits = [it.item_type === "ACTION" ? owner + due : "", traceBadge, editedBadge].filter(Boolean).join("");
+  const metaBits = [traceBadge, editedBadge].filter(Boolean).join("");
+  const fields = it.item_type === "ACTION" ? `<div class="fields">${owner}${due}</div>` : "";
   return `
     <div class="item" data-id="${it.id}">
       <div class="line1">
         <span class="dot ${dotCls}" title="${esc(dotTip)}">${seq || ""}</span>
         <div class="body">
           <div class="title">${esc(it.title)}</div>
+          ${fields}
           ${metaBits ? `<div class="meta">${metaBits}</div>` : ""}
         </div>
         <div class="ops">
@@ -173,8 +184,8 @@ function itemHtml(it, seq = 0) {
 
 function editFormHtml(it, seq = 0) {
   const owner = it.item_type === "ACTION"
-    ? `<label class="tiny muted">负责人 <input data-f="owner_name" value="${esc(it.owner_name || "")}" placeholder="留空=待确认" /></label>
-       <label class="tiny muted">截止时间 <input data-f="due_date" value="${esc(it.due_date || "")}" placeholder="留空=待确认" /></label>` : "";
+    ? `<label class="tiny muted">负责人 <input data-f="owner_name" value="${esc(it.owner_name || "")}" placeholder="留空=未提及" /></label>
+       <label class="tiny muted">截止时间 <input data-f="due_date" value="${esc(it.due_date || "")}" placeholder="留空=未提及" /></label>` : "";
   return `
     <div class="item editing" data-id="${it.id}">
       <div class="line1">
@@ -494,7 +505,7 @@ $("#btnInfo").addEventListener("click", () => {
     body: `
       <div class="modal-row"><label>会议名称<input data-f="title" value="${esc(m.title || "")}" maxlength="120" /></label></div>
       <div class="modal-row"><label>会议时间<input data-f="meeting_date" value="${esc(m.meeting_date || "")}" maxlength="60" placeholder="例：2026-12-11 14:00" /></label></div>
-      <div class="modal-row"><label>参会人<input data-f="participants" value="${esc((m.participants || []).join("、"))}" placeholder="用顿号或逗号分隔" /></label></div>`,
+      <div class="modal-row"><label>会议参会人<input data-f="participants" value="${esc((m.participants || []).join("、"))}" placeholder="用顿号或逗号分隔" /></label></div>`,
     onOk: async () => {
       const val = (f) => ($(`#modalBody [data-f="${f}"]`)?.value || "").trim();
       const title = val("title");

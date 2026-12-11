@@ -238,12 +238,48 @@ def prefill_meeting(content: str) -> dict:
         is_sentence = bool(re.search(r"[。！？!?]$", first))
         if len(first) <= 40 and not is_dialogue and not is_sentence:
             title = first
+        else:
+            title = _guess_title_from_lines(lines)
+
+    meeting_date = _guess_meeting_date(content)
+    if not title and meeting_date:
+        # 最后的兜底：连"会"字都找不到，就用日期兜一个，别让用户对着一堆空字段手填
+        title = meeting_date.split(" ")[0] + " 会议"
 
     return {
         "title": title,
-        "meeting_date": _guess_meeting_date(content),
+        "meeting_date": meeting_date,
         "participants": clean_speakers(speakers(content))[:30],
     }
+
+
+_TITLE_PREFIX = re.compile(r"^(第[一二三四五六七八九十\d]+场会议|会议主题|会议名称|主题)[:：]\s*")
+_TITLE_META = re.compile(r"^(会议时间|时间|会议形式|形式|地点|参会人|会议地点|主持人|记录人)[:：]")
+_TITLE_WORDS = re.compile(r"(分享会|筹备会|讨论会|推进会|评审会|例会|会议|座谈|培训)")
+
+
+def _guess_title_from_lines(lines: list[str]) -> str:
+    """第一行不像标题时，再从前面几行里找：先找「主题：xxx」，再找带"会"的一行。
+
+    很多逐字稿开头是"第一场会议：AI 应用实践分享会筹备讨论"这种，把前缀剥掉就是不错的标题；
+    找不到就返回空，让用户自己填，绝不编。
+    """
+    for line in lines[:6]:
+        if _TITLE_META.match(line):
+            continue
+        m = _TITLE_PREFIX.match(line)
+        if m:
+            cand = line[m.end():].strip()
+            if 2 <= len(cand) <= 40:
+                return cand
+    for line in lines[:6]:
+        if _TITLE_META.match(line):
+            continue
+        if re.match(r"^[^：:\s]{1,10}[：:]", line):      # 说话人的话，不当标题
+            continue
+        if _TITLE_WORDS.search(line) and 4 <= len(line) <= 40 and not line.endswith(("。", "！", "？")):
+            return line
+    return ""
 
 
 _CN_NUM = {"一": 1, "二": 2, "两": 2, "三": 3, "四": 4, "五": 5, "六": 6, "七": 7, "八": 8, "九": 9, "十": 10}

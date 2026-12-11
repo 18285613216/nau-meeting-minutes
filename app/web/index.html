@@ -165,8 +165,17 @@ async function loadList() {
 $("#q").addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(loadList, 250); });
 $("#btnDel").addEventListener("click", () => setSelMode(!selMode));
 $("#btnSelAll").addEventListener("click", () => {
-  document.querySelectorAll(".mt-item").forEach((el) => picked.add(Number(el.dataset.id)));
-  loadList();
+  // 全选是开关：已全选时再点一下 = 取消全选
+  const all = picked.size > 0 && picked.size === document.querySelectorAll(".mt-item").length;
+  picked.clear();
+  document.querySelectorAll(".mt-item").forEach((el) => {
+    const cb = el.querySelector(".pick");
+    const on = !all;
+    if (cb) cb.checked = on;
+    if (on) picked.add(Number(el.dataset.id));
+    el.classList.toggle("picked", on);
+  });
+  updateSelCount();
 });
 $("#btnSelDel").addEventListener("click", async () => {
   if (!picked.size) { toast("先勾选要删除的会议"); return; }

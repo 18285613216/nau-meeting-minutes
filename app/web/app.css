@@ -218,3 +218,13 @@ mark { background: #fff2a8; padding: 0 1px; border-radius: 3px; }
 .summary-box:hover { border-color: #cfd6e4; }
 .panel-body { display: flex; flex-direction: column; gap: 8px; }
 .panel-body .item { margin-bottom: 0; }
+
+/* ---------------- v0.8.2：行动项的负责人/截止时间改成纯文本 + 状态框 */
+.item .fields { margin-top: 6px; display: flex; flex-direction: column; gap: 3px; }
+.item .ft { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--muted); }
+.item .ft-k { width: 56px; flex: none; color: var(--muted); }
+.item .ft-v { color: var(--text); }
+.item .ft-s { font-size: 11px; line-height: 18px; padding: 0 6px; border-radius: 4px; flex: none; }
+.item .ft-s.st-ok { background: #e8f6ee; color: #177245; }
+.item .ft-s.st-tbd { background: #fff6e5; color: #9a6100; }
+.item .ft-s.st-none { background: #eef0f4; color: #5b6472; }

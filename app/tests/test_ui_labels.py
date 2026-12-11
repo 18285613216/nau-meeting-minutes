@@ -94,3 +94,27 @@ def test_v081_delete_ux_and_autosave():
     assert "/save`" in index                            # 新建后自动保存
     assert "尚未保存" not in detail
     assert "已保存 " not in detail
+
+
+def test_v082_select_all_toggle_and_task_fields():
+    """v0.8.2：全选是开关；会议信息叫法统一；行动项负责人/截止时间纯文本 + 状态框。"""
+    index = (Path(__file__).resolve().parents[1] / "web" / "index.html").read_text(encoding="utf-8")
+    detail = (Path(__file__).resolve().parents[1] / "web" / "detail.html").read_text(encoding="utf-8")
+    assert "全选是开关" in index
+    assert "会议参会人<input" in detail
+    assert 'fieldLine("负责人"' in detail and 'fieldLine("截止时间"' in detail
+    assert "st-ok" in detail and "st-none" in detail
+    assert "负责人待确认" not in detail
+    assert "时间待确认" not in detail
+
+
+def test_field_status_mapping():
+    """模型给状态就认白名单，没给就按有值/没值推断。"""
+    from app.services.provider.live import _field_status
+
+    assert _field_status("CONFIRMED", None) == "CONFIRMED"
+    assert _field_status("relative", "周四") == "RELATIVE"
+    assert _field_status("TBD", None) == "TBD"
+    assert _field_status(None, "李航") == "CONFIRMED"
+    assert _field_status(None, None) is None
+    assert _field_status("乱写", "x") == "CONFIRMED"

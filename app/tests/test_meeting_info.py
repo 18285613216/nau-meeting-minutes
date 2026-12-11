@@ -121,3 +121,16 @@ def test_prefill_ignores_header_labels():
     with _client() as c:
         d = c.post("/api/v1/meetings/prefill", json={"content": content}).json()["data"]
         assert d["participants"] == ["陈晨", "王悦"]
+
+
+def test_prefill_title_fallbacks():
+    """名称自动填：第一行不是标题时，从"第X场会议：xxx"剥前缀，再退到日期兜底。"""
+    from app.services.meetings import prefill_meeting
+
+    r = prefill_meeting("第一场会议：AI 应用实践分享会筹备讨论\n陈晨：开始吧。")
+    assert r["title"].startswith("AI 应用实践")
+
+    r2 = prefill_meeting("场景：人到齐了\n会议时间：2026 年 12 月 1 日 15:00")
+    assert r2["title"].startswith("2026-12-01")
+
+    assert prefill_meeting("陈晨：随便说说。\n王悦：好。")["title"] == ""

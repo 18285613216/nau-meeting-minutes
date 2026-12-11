@@ -22,7 +22,9 @@ SYSTEM_PROMPT = """你是会议纪要助手，只能依据给定的会议逐字�
   "title": "不超过30字的一句话",
   "content": "完整一点的描述",
   "owner_name": "负责人姓名，没有就 null",
+  "owner_status": "CONFIRMED|RELATIVE|TBD|null",
   "due_date": "截止时间原文说法，没有就 null",
+  "due_date_status": "CONFIRMED|RELATIVE|TBD|null",
   "quote": "支持这条结论的原文句子，必须逐字摘自逐字稿",
   "confidence": 0.0~1.0}
 ]}
@@ -30,9 +32,17 @@ SYSTEM_PROMPT = """你是会议纪要助手，只能依据给定的会议逐字�
 规则：
 1. 只有逐字稿明确"定了/确定/通过/就按"的才算 CONCLUSION；"还没定/待确认/先记着/看情况"的必须算 QUESTION。
 2. 任务（ACTION）分两种：①会上有人认领或被点名指派（"你负责""我来弄""陈晨你来"）；②明确说了某件具体事需要做，但没定谁做（"设备得提前测一下"），记 ACTION，owner_name 填 null。只是顺带叙述别人将来会做的日常安排（"手册行政会发群里""他们会通知"），不算任务，可归入结论或忽略；泛泛说"要安排人"而没落到具体动作的，算 QUESTION。
-3. owner_name / due_date 原文没写就填 null，禁止推测或指定。
+3. owner_name / due_date 原文没写就填 null，禁止推测或指定。状态跟着给清楚：原文说死了 → "CONFIRMED"；相对或模糊（"下周""周四晚上""回头""尽快"）→ "RELATIVE"；原文明确说"还没定/谁来负责没定/再商量" → 值填 null、状态填 "TBD"；原文完全没提 → 状态填 null。
 4. quote 必须能在逐字稿中逐字找到，优先整句；找不到就别输出这条。
 5. 每条结论/问题/任务分别最多 8 条，按原文顺序。"""
+
+
+def _field_status(raw: object, value: object) -> str | None:
+    """模型给的状态优先，只认白名单；没给就按"有值=已确定、没值=未提及"。"""
+    st = str(raw or "").upper()
+    if st in ("CONFIRMED", "RELATIVE", "TBD", "UNKNOWN"):
+        return st
+    return "CONFIRMED" if value else None
 
 
 class LiveProvider(BaseProvider):
@@ -113,9 +123,9 @@ class LiveProvider(BaseProvider):
                     "title": str(raw_item.get("title") or quote)[:200],
                     "content": str(raw_item.get("content") or quote),
                     "owner_name": raw_item.get("owner_name") or None,
-                    "owner_status": ("CONFIRMED" if raw_item.get("owner_name") else None),
+                    "owner_status": _field_status(raw_item.get("owner_status"), raw_item.get("owner_name")),
                     "due_date": raw_item.get("due_date") or None,
-                    "due_date_status": ("CONFIRMED" if raw_item.get("due_date") else None),
+                    "due_date_status": _field_status(raw_item.get("due_date_status"), raw_item.get("due_date")),
                     "quote": quote,
                     "confidence": max(0.0, min(1.0, float(raw_item.get("confidence") or 0.8))),
                     "rationale": "模型依据原文提取",
