@@ -82,7 +82,8 @@ def test_v08_index_has_delete_and_autofill():
     assert 'id="btnDel"' in index and "删除选中" in index and 'id="selBar"' in index
     assert 'id="fParticipants"' in index and "/api/v1/meetings/prefill" in index
     assert 'id="btnInfo"' in detail and "会议信息" in detail
-    assert "white-space:pre-wrap" in detail
+    assert 'id="fullText"' in detail and "会议原文" in detail
+    assert ".trans {" in (Path(__file__).parents[1] / "web/app.css").read_text(encoding="utf-8")
 
 
 def test_v081_delete_ux_and_autosave():

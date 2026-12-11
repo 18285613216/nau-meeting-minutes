@@ -74,19 +74,16 @@
     </div>
 
     <aside class="side">
-      <div class="card">
-        <div class="row"><b>原文出处</b><div class="spacer"></div><span class="tiny muted" id="srcKey"></span></div>
-        <div id="srcHint" class="muted small" style="margin-top:6px">点左边任意一条，这里显示它对应的原文句子。</div>
+      <div class="card side-src">
+        <div class="row"><b>会议原文</b><div class="spacer"></div><span class="tiny muted" id="srcKey"></span></div>
+        <div id="srcHint" class="muted small" style="margin-top:6px">点左边任意一条，上半部分显示它对应的原文句子，下半部分是完整逐字稿。</div>
         <div id="srcBody" class="hidden">
           <div class="source-txt" id="srcText"></div>
           <div class="ctx" id="srcCtx"></div>
           <div class="tiny" id="srcStatus" style="margin-top:8px"></div>
         </div>
-      </div>
-      <div class="card" style="margin-top:14px;padding:14px 16px">
-        <div class="row"><b class="small">完整逐字稿</b><div class="spacer"></div>
-          <button class="btn ghost small" id="btnFull">展开</button></div>
-        <div id="fullText" class="hidden source-txt tiny" style="max-height:340px;overflow:auto;white-space:pre-wrap"></div>
+        <div class="tiny muted" style="margin:14px 0 0">完整逐字稿</div>
+        <div id="fullText" class="trans"></div>
       </div>
     </aside>
   </div>
@@ -137,7 +134,7 @@ const TRACE_CLS = { OK: "ok", PARTIAL: "warn", UNVERIFIED: "danger" };
 const FIELD_STATUS = { CONFIRMED: "已确定", RELATIVE: "待确认", TBD: "待确认", UNKNOWN: "未提及" };
 
 // 负责人 / 截止时间：纯文本内容 + 一个说清"这条到底定没定"的状态框
-function fieldLine(label, value, status) {
+function fieldLine(label, value, status, title) {
   const st = status || (value ? "CONFIRMED" : "UNKNOWN");
   const text = FIELD_STATUS[st] || "未提及";
   const cls = st === "CONFIRMED" ? "st-ok" : st === "UNKNOWN" ? "st-none" : "st-tbd";
@@ -147,7 +144,9 @@ function fieldLine(label, value, status) {
 function itemHtml(it, seq = 0) {
   const t = it.trace_status || "UNVERIFIED";
   const owner = fieldLine("负责人", it.owner_name, it.owner_status);
-  const due = fieldLine("截止时间", it.due_date, it.due_date_status);
+  const dueAbs = it.due_date_abs || it.due_date;
+  const dueTitle = it.due_date_abs && it.due_date_abs !== it.due_date ? `原文：${it.due_date}` : "";
+  const due = fieldLine("截止时间", dueAbs, it.due_date_status, dueTitle);
   const traceBadge = t === "OK" ? "" : `<span class="badge ${TRACE_CLS[t] || "gray"}">${TRACE_TEXT[t]}</span>`;
   // v0.6.0 置信度：放在每张卡片右下角。人工条目没有模型置信度，单独标"人工添加"
   const conf = Number(it.confidence || 0);
@@ -389,10 +388,10 @@ async function showSource(el) {
   }
   if (cur && !cur.quote) {
     $("#srcKey").textContent = "未定位";
-    $("#srcKey").title = "模型没给出这句的引用，所以定位不到具体分句；请在右侧「完整逐字稿」里自行核对";
+    $("#srcKey").title = "模型没给出这句的引用，所以定位不到具体分句；请在右侧「会议原文」里对照完整逐字稿核对";
     $("#srcHint").classList.remove("hidden");
     $("#srcBody").classList.add("hidden");
-    $("#srcHint").textContent = "这条没有可定位的原文引用。可能模型没给出引用，或是人工添加后又改过内容——请以「完整逐字稿」为准自行核对。";
+    $("#srcHint").textContent = "这条没有可定位的原文引用。可能模型没给出引用，或是人工添加后又改过内容——请以右侧「会议原文」里的逐字稿为准自行核对。";
     return;
   }
   try {
@@ -404,7 +403,7 @@ async function showSource(el) {
     $("#srcKey").textContent = segNo ? `第 ${Number(segNo[1])} 句` : "未定位";
     $("#srcKey").title = segKey
       ? `原文分句编号：${segKey}（逐字稿里的第 ${Number(segNo[1])} 句）`
-      : "未定位：这条没有对应的原文分句，请在「完整逐字稿」里自行核对";
+      : "未定位：这条没有对应的原文分句，请在「会议原文」里对照逐字稿核对";
     const seg = s.segment_text || "";
     const q = s.quote || "";
     let html = esc(seg);
@@ -424,12 +423,6 @@ async function showSource(el) {
     $("#srcText").textContent = "取原文失败：" + e.message;
   }
 }
-
-$("#btnFull").addEventListener("click", () => {
-  const f = $("#fullText");
-  f.classList.toggle("hidden");
-  $("#btnFull").textContent = f.classList.contains("hidden") ? "展开" : "收起";
-});
 
 $("#btnSave").addEventListener("click", async () => {
   const btn = $("#btnSave");

@@ -56,7 +56,7 @@ header.top {
 .small { font-size: 13px; }
 .tiny { font-size: 12px; }
 .row { display: flex; gap: 10px; align-items: center; }
-.grid-2 { display: grid; grid-template-columns: 1fr 380px; gap: 18px; align-items: start; }
+.grid-2 { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 18px; align-items: stretch; }
 @media (max-width: 900px) { .grid-2 { grid-template-columns: 1fr; } }
 
 /* 列表 */
@@ -135,8 +135,12 @@ header.top {
 .item .meta { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
 .item .q { color: var(--muted); font-size: 13px; margin-top: 6px; border-left: 3px solid #eef0f3; padding-left: 8px; }
 .empty { color: var(--muted); font-size: 14px; padding: 16px 4px; }
-.side { position: sticky; top: 76px; }
+.side { display: flex; flex-direction: column; min-height: 0; }
 .side .card { padding: 16px; }
+.side .card.side-src { flex: 1; display: flex; flex-direction: column; min-height: 260px; }
+.trans { flex: 1; min-height: 120px; overflow: auto; white-space: pre-wrap; line-height: 1.85;
+  background: #fbfbfd; border: 1px solid var(--line); border-radius: 9px; padding: 10px 12px;
+  margin-top: 6px; font-size: 12.5px; color: #384152; }
 .source-txt { line-height: 1.9; background: #fbfbfd; border: 1px solid var(--line); border-radius: 9px; padding: 10px 12px; margin-top: 8px; }
 mark { background: #fff2a8; padding: 0 1px; border-radius: 3px; }
 .ctx { color: #9aa1ae; font-size: 13px; }

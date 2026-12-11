@@ -33,6 +33,7 @@ from app.db.models import (
 from app.errors import ApiError, NotFound
 from app.services.provider import get_provider
 from app.services.provider.base import ProviderError
+from app.services.dates import resolve_due_date
 from app.services.segmenter import content_hash, split_segments, speakers
 from app.services.trace import locate
 
@@ -475,7 +476,8 @@ def _conf(value) -> float:
         return 0.0
 
 
-def _item_dict(item: MinutesItem) -> dict:
+def _item_dict(item: MinutesItem, meeting_time: str | None = None) -> dict:
+    """条目对外的样子；due_date_abs 是把「周四晚上」按会议时间换算后的年月日。"""
     return {
         "id": item.id,
         "item_type": item.item_type,
@@ -485,6 +487,7 @@ def _item_dict(item: MinutesItem) -> dict:
         "owner_status": item.owner_status,
         "due_date": item.due_date,
         "due_date_status": item.due_date_status,
+        "due_date_abs": resolve_due_date(item.due_date, meeting_time),
         "quote": item.quote,
         "quote_seg_key": item.quote_seg_key,
         "quote_char_start": item.quote_char_start,
@@ -507,9 +510,9 @@ def _build_result(db: Session, meeting: Meeting, analysis: MeetingAnalysis) -> d
             )
         )
     grouped = {
-        "conclusions": [_item_dict(i) for i in items if i.item_type == "CONCLUSION"],
-        "questions": [_item_dict(i) for i in items if i.item_type == "QUESTION"],
-        "actions": [_item_dict(i) for i in items if i.item_type == "ACTION"],
+        "conclusions": [_item_dict(i, meeting.meeting_date) for i in items if i.item_type == "CONCLUSION"],
+        "questions": [_item_dict(i, meeting.meeting_date) for i in items if i.item_type == "QUESTION"],
+        "actions": [_item_dict(i, meeting.meeting_date) for i in items if i.item_type == "ACTION"],
     }
     return {
         "meeting": {
@@ -746,8 +749,10 @@ def update_item(db: Session, item_id: int, payload: dict) -> dict:
         if old != value:
             changed[key] = {"old": old, "new": value}
             setattr(item, key, value)
+    meeting = db.get(Meeting, item.meeting_id)
+    meeting_time = meeting.meeting_date if meeting else None
     if not changed:
-        return _item_dict(item)
+        return _item_dict(item, meeting_time)
     if "owner_name" in changed:
         item.owner_status = "CONFIRMED" if item.owner_name else "UNKNOWN"
     if "due_date" in changed:
@@ -759,7 +764,10 @@ def update_item(db: Session, item_id: int, payload: dict) -> dict:
     add_audit(db, "MINUTES_ITEM", item.id, "UPDATE", {"changed": changed})
     db.commit()
     db.refresh(item)
-    return {**_item_dict(item), "minutes": {"id": minutes.id, "dirty": True, "updated_at": minutes.updated_at.isoformat()}}
+    return {
+        **_item_dict(item, meeting_time),
+        "minutes": {"id": minutes.id, "dirty": True, "updated_at": minutes.updated_at.isoformat()},
+    }
 
 
 def create_item(db: Session, meeting_id: int, payload: dict) -> dict:
@@ -817,7 +825,10 @@ def create_item(db: Session, meeting_id: int, payload: dict) -> dict:
     add_audit(db, "MINUTES_ITEM", item.id, "CREATE", {"item_type": item_type, "title": title})
     db.commit()
     db.refresh(item)
-    return {**_item_dict(item), "minutes": {"id": minutes.id, "dirty": True}}
+    return {
+        **_item_dict(item, meeting.meeting_date),
+        "minutes": {"id": minutes.id, "dirty": True},
+    }
 
 
 def delete_item(db: Session, item_id: int) -> dict:
@@ -848,6 +859,8 @@ def _minutes_block(db: Session, meeting_id: int) -> dict | None:
     )
     if not items:
         return None
+    meeting = db.get(Meeting, meeting_id)
+    meeting_time = meeting.meeting_date if meeting else None
     return {
         "minutes": {
             "id": minutes.id,
@@ -859,11 +872,11 @@ def _minutes_block(db: Session, meeting_id: int) -> dict | None:
             "dirty": bool(minutes.dirty or minutes.saved_at is None),
         },
         "items": {
-            "conclusions": [_item_dict(i) for i in items if i.item_type == "CONCLUSION"],
-            "questions": [_item_dict(i) for i in items if i.item_type == "QUESTION"],
-            "actions": [_item_dict(i) for i in items if i.item_type == "ACTION"],
+            "conclusions": [_item_dict(i, meeting_time) for i in items if i.item_type == "CONCLUSION"],
+            "questions": [_item_dict(i, meeting_time) for i in items if i.item_type == "QUESTION"],
+            "actions": [_item_dict(i, meeting_time) for i in items if i.item_type == "ACTION"],
         },
-        "items_flat": [_item_dict(i) for i in items],
+        "items_flat": [_item_dict(i, meeting_time) for i in items],
     }
 
 
@@ -924,7 +937,7 @@ def export_markdown(db: Session, meeting_id: int) -> tuple[str, str]:
             extra = []
             if key == "actions":
                 extra.append("负责人：" + (it.get("owner_name") or "待确认"))
-                extra.append("截止：" + (it.get("due_date") or "待确认"))
+                extra.append("截止：" + (it.get("due_date_abs") or it.get("due_date") or "待确认"))
             if extra:
                 head += "（" + "，".join(extra) + "）"
             lines.append(f"{i}. {head}")
