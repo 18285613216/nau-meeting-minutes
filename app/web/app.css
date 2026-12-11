@@ -286,7 +286,9 @@ body.detail main.wrap { height: calc(100vh - 60px); display: flex; flex-directio
 body.detail .grid-2 { flex: 1; min-height: 0; align-items: stretch; }
 body.detail .main-col { display: flex; flex-direction: column; min-height: 0; gap: 14px; }
 body.detail .main-col > .panel { margin: 0; flex: none; margin-right: 16px; }  /* 与清单区右边界对齐（8px padding + 8px 滚动条） */
-body.detail .summary-box { max-height: 136px; overflow-y: scroll; }  /* 摘要框按四行文字定高，内部滚动 */
+body.detail .summary-box { height: 125px; padding-bottom: 0; overflow-y: scroll; }
+/* 15px × 1.85 = 27.75px/行；4 行 111 + 上 padding 12 + 边框 2 = 125。
+   底部不留 padding：overflow 的裁剪边是 padding box，留 12px 会把第 5 行露出 1~2px 的“半行”。 */
 body.detail .items-scroll { flex: 1; min-height: 0; overflow-y: scroll; overflow-x: hidden;
   display: flex; flex-direction: column; gap: 14px; padding-right: 8px; padding-bottom: 6px; scrollbar-gutter: stable; }
 body.detail .items-scroll > .panel { margin: 0; }
