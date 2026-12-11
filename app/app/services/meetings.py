@@ -356,16 +356,18 @@ def get_detail(db: Session, meeting_id: int) -> dict:
                 "is_mock": last_failed.provider == "mock",
             }
             base.update(
-                {
+                _minutes_block(db, meeting_id)
+                or {
                     "minutes": {"id": None, "summary": "", "revision_no": 0, "model": "", "dirty": False},
                     "items": {"conclusions": [], "questions": [], "actions": []},
                     "items_flat": [],
                 }
             )
             return base
+        base["analysis"] = {"id": None, "status": "NONE", "is_mock": not settings.llm_ready}
         base.update(
-            {
-                "analysis": {"id": None, "status": "NONE", "is_mock": not settings.llm_ready},
+            _minutes_block(db, meeting_id)
+            or {
                 "minutes": {"id": None, "summary": "", "revision_no": 0, "model": ""},
                 "items": {"conclusions": [], "questions": [], "actions": []},
                 "items_flat": [],
@@ -512,6 +514,111 @@ def update_item(db: Session, item_id: int, payload: dict) -> dict:
     db.commit()
     db.refresh(item)
     return {**_item_dict(item), "minutes": {"id": minutes.id, "dirty": True, "updated_at": minutes.updated_at.isoformat()}}
+
+
+def create_item(db: Session, meeting_id: int, payload: dict) -> dict:
+    """人工新增一条结论/问题/任务：不经过模型，直接入库并标 MANUAL。
+
+    - 还没整理过的会议也能先记一条（自动建一个空纪要版本），不逼用户先点"整理"。
+    - 人工条目没有原文出处，trace_status 记 MANUAL，前端显示"人工添加"。
+    """
+    meeting = db.get(Meeting, meeting_id)
+    if not meeting or meeting.deleted:
+        raise NotFound("会议")
+    item_type = str(payload.get("item_type") or "").upper()
+    if item_type not in ITEM_TYPES:
+        raise ApiError("BAD_ITEM_TYPE", "类型只能是 CONCLUSION / QUESTION / ACTION", 400)
+    title = str(payload.get("title") or "").strip()
+    if not title:
+        raise ApiError("EMPTY_TITLE", "内容不能为空", 400)
+    if len(title) > 500:
+        raise ApiError("TOO_LONG", "单条内容最多 500 字", 400)
+    content = str(payload.get("content") or "").strip()
+
+    minutes = db.scalar(
+        select(Minutes).where(Minutes.meeting_id == meeting_id).order_by(Minutes.revision_no.desc())
+    )
+    if not minutes:
+        minutes = Minutes(meeting_id=meeting_id, summary="", revision_no=1, model="manual", origin="MANUAL")
+        db.add(minutes)
+        db.flush()
+
+    max_sort = db.scalar(select(func.max(MinutesItem.sort_no)).where(MinutesItem.minutes_id == minutes.id)) or 0
+    owner = (str(payload.get("owner_name") or "").strip() or None) if item_type == "ACTION" else None
+    due = (str(payload.get("due_date") or "").strip() or None) if item_type == "ACTION" else None
+    item = MinutesItem(
+        minutes_id=minutes.id,
+        meeting_id=meeting_id,
+        item_type=item_type,
+        title=title,
+        content=content,
+        owner_name=owner,
+        owner_status=("CONFIRMED" if owner else "UNKNOWN") if item_type == "ACTION" else None,
+        due_date=due,
+        due_date_status=("CONFIRMED" if due else "UNKNOWN") if item_type == "ACTION" else None,
+        quote="",
+        quote_seg_key="",
+        trace_status="MANUAL",
+        confidence=1.0,
+        origin="MANUAL",
+        edited=True,
+        edited_at=_now(),
+        sort_no=int(max_sort) + 1,
+    )
+    db.add(item)
+    _touch(minutes)
+    db.flush()
+    add_audit(db, "MINUTES_ITEM", item.id, "CREATE", {"item_type": item_type, "title": title})
+    db.commit()
+    db.refresh(item)
+    return {**_item_dict(item), "minutes": {"id": minutes.id, "dirty": True}}
+
+
+def delete_item(db: Session, item_id: int) -> dict:
+    """删除一条结论/问题/任务。删除前前端会二次确认，这里只负责真删 + 记审计。"""
+    item = db.get(MinutesItem, item_id)
+    if not item:
+        raise NotFound("条目")
+    minutes = db.get(Minutes, item.minutes_id)
+    snapshot = {"id": item.id, "item_type": item.item_type, "title": item.title}
+    db.delete(item)
+    db.flush()
+    if minutes:
+        _touch(minutes)
+    add_audit(db, "MINUTES_ITEM", item_id, "DELETE", snapshot)
+    db.commit()
+    return {"deleted": item_id, "minutes": {"id": minutes.id if minutes else None, "dirty": True}}
+
+
+def _minutes_block(db: Session, meeting_id: int) -> dict | None:
+    """没有分析结果时，也要能看到人工新增的条目（否则手动记的东西"消失"了）。"""
+    minutes = db.scalar(
+        select(Minutes).where(Minutes.meeting_id == meeting_id).order_by(Minutes.revision_no.desc())
+    )
+    if not minutes:
+        return None
+    items = list(
+        db.scalars(select(MinutesItem).where(MinutesItem.minutes_id == minutes.id).order_by(MinutesItem.sort_no))
+    )
+    if not items:
+        return None
+    return {
+        "minutes": {
+            "id": minutes.id,
+            "summary": minutes.summary,
+            "revision_no": minutes.revision_no,
+            "model": minutes.model,
+            "saved_at": minutes.saved_at.isoformat() if minutes.saved_at else None,
+            "updated_at": minutes.updated_at.isoformat() if minutes.updated_at else None,
+            "dirty": bool(minutes.dirty or minutes.saved_at is None),
+        },
+        "items": {
+            "conclusions": [_item_dict(i) for i in items if i.item_type == "CONCLUSION"],
+            "questions": [_item_dict(i) for i in items if i.item_type == "QUESTION"],
+            "actions": [_item_dict(i) for i in items if i.item_type == "ACTION"],
+        },
+        "items_flat": [_item_dict(i) for i in items],
+    }
 
 
 def update_summary(db: Session, meeting_id: int, summary: str) -> dict:

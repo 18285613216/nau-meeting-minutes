@@ -131,5 +131,36 @@ mark { background: #fff2a8; padding: 0 1px; border-radius: 3px; }
   border-radius: 6px; background: #fff;
 }
 .item textarea, #summaryInput { resize: vertical; line-height: 1.5; }
-.item .btn-edit { opacity: 0; transition: opacity .15s; }
+.item .btn-edit { opacity: .75; }
 .item:hover .btn-edit { opacity: 1; }
+
+/* ---------------- D2.5：条目新增/删除（弹窗） */
+.section h3 { display: flex; align-items: center; gap: 8px; }
+.section h3 .btn-add { margin-left: auto; }
+.item .meta .btn-del { color: #b42318; border-color: #f3c1bc; }
+.item .meta .btn-del:hover { background: #fff2f0; }
+
+.modal-mask {
+  position: fixed; inset: 0; z-index: 60;
+  background: rgba(10, 16, 28, .45);
+  display: flex; align-items: center; justify-content: center;
+  padding: 20px;
+}
+.modal-card {
+  width: min(560px, 94vw); background: #fff; border-radius: 12px;
+  box-shadow: 0 18px 50px rgba(0, 0, 0, .25);
+  padding: 18px 20px 14px; max-height: 86vh; display: flex; flex-direction: column;
+}
+.modal-title { font-weight: 600; font-size: 16px; margin-bottom: 12px; }
+.modal-body { overflow: auto; }
+.modal-row { display: flex; gap: 10px; margin-bottom: 10px; }
+.modal-row > label { flex: 1; display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: #5b6472; }
+.modal-row input, .modal-row textarea {
+  width: 100%; box-sizing: border-box; padding: 8px 10px; border: 1px solid #d5dae2;
+  border-radius: 8px; font-size: 14px; font-family: inherit;
+}
+.modal-row input:focus, .modal-row textarea:focus { outline: none; border-color: #3b6fd4; }
+.modal-foot { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
+.del-preview { background: #fff6f5; border: 1px solid #f3c1bc; border-radius: 8px; padding: 10px 12px; font-size: 14px; line-height: 1.6; }
+.btn.danger { background: #c0392b; border-color: #c0392b; color: #fff; }
+.btn.danger:hover { background: #a93226; }

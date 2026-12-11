@@ -1,5 +1,5 @@
 #!/usr/bin/env python
-"""D3 验收：把 docs/04 里自建的 10 条用例 + C11/C12 两个容错用例真跑一遍。
+"""D3/D4 验收：把 docs/04 里自建的 10 条用例 + C11/C12 容错 + C13 人工增删真跑一遍。
 
 设计原则（评委看的就是这个）：
 1. 不碰用户正在用的库：临时起一个服务，用独立的 DATABASE_URL，跑完即毁。
@@ -372,6 +372,40 @@ def run_main_cases(base: str) -> None:
         "任务=设备测试，负责人=待确认（不得出现人名）",
         bool(act5) and not act5.get("owner_name") and "设备" in (act5.get("title", "") + act5.get("content", "")),
         f"任务：{act5.get('title')} owner={act5.get('owner_name')}",
+    )
+
+    # C13 人工新增 / 删除条目（v0.5.0 新增功能）
+    status, env = http(
+        "POST",
+        base + f"/api/v1/meetings/{mid}/items",
+        {"item_type": "ACTION", "title": "把签到表做成在线表格", "owner_name": "陈晨", "due_date": "12 月 9 日"},
+    )
+    added = (env.get("data") or {}) if status == 200 else {}
+    d_add = detail(base, mid)
+    k_add = kinds(d_add)
+    in_list = any(i["id"] == added.get("id") for i in k_add["actions"])
+    ok_add = (
+        status == 200
+        and added.get("origin") == "MANUAL"
+        and added.get("trace_status") == "MANUAL"
+        and in_list
+        and d_add["minutes"].get("dirty") is True
+    )
+    status_del, env_del = http("DELETE", base + f"/api/v1/items/{added.get('id')}")
+    d_del = detail(base, mid)
+    gone = all(i["id"] != added.get("id") for i in kinds(d_del)["actions"])
+    conn = sqlite3.connect(str(DATA / "acceptance_main.db"))
+    del_audit = conn.execute(
+        "SELECT COUNT(*) FROM audit_log WHERE biz_type='MINUTES_ITEM' AND action='DELETE' AND biz_id=?",
+        (added.get("id"),),
+    ).fetchone()[0]
+    conn.close()
+    record(
+        "C13",
+        "人工增删条目·二次确认后删除",
+        "新增后标 MANUAL 且出现在列表、纪要变未保存；删除后从列表消失并留审计",
+        ok_add and status_del == 200 and gone and del_audit >= 1,
+        f"新增 origin={added.get('origin')} 在列表={in_list} 删除={status_del} 已消失={gone} 删除审计={del_audit}",
     )
 
 

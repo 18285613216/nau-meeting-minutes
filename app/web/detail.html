@@ -50,15 +50,15 @@
       </div>
 
       <div class="section">
-        <h3>已确定结论 <span class="n" id="nC"></span></h3>
+        <h3>已确定结论 <span class="n" id="nC"></span><button class="btn ghost small btn-add" data-type="CONCLUSION">+ 添加</button></h3>
         <div id="conclusions"></div>
       </div>
       <div class="section">
-        <h3>待确认问题 <span class="n" id="nQ"></span></h3>
+        <h3>待确认问题 <span class="n" id="nQ"></span><button class="btn ghost small btn-add" data-type="QUESTION">+ 添加</button></h3>
         <div id="questions"></div>
       </div>
       <div class="section">
-        <h3>任务清单 <span class="n" id="nA"></span></h3>
+        <h3>任务清单 <span class="n" id="nA"></span><button class="btn ghost small btn-add" data-type="ACTION">+ 添加</button></h3>
         <div id="actions"></div>
       </div>
     </div>
@@ -81,6 +81,17 @@
     </aside>
   </div>
 </main>
+
+<div class="modal-mask hidden" id="modalMask">
+  <div class="modal-card" role="dialog" aria-modal="true">
+    <div class="modal-title" id="modalTitle">标题</div>
+    <div class="modal-body" id="modalBody"></div>
+    <div class="modal-foot">
+      <button class="btn ghost" id="modalCancel">取消</button>
+      <button class="btn" id="modalOk">确定</button>
+    </div>
+  </div>
+</div>
 
 <script>
 const $ = (s) => document.querySelector(s);
@@ -109,15 +120,15 @@ async function api(path, opt = {}) {
 }
 
 const TYPE_LABEL = { CONCLUSION: "结论", QUESTION: "待确认", ACTION: "任务" };
-const TRACE_TEXT = { OK: "原文可定位", PARTIAL: "原文部分匹配", UNVERIFIED: "未找到原文，请人工核对" };
+const TRACE_TEXT = { OK: "原文可定位", PARTIAL: "原文部分匹配", UNVERIFIED: "未找到原文，请人工核对", MANUAL: "人工添加" };
 const TRACE_CLS = { OK: "ok", PARTIAL: "warn", UNVERIFIED: "danger" };
 
 function itemHtml(it) {
   const t = it.trace_status || "UNVERIFIED";
   const owner = it.owner_name ? `<span class="chip a">${esc(it.owner_name)}</span>` : `<span class="chip">负责人待确认</span>`;
   const due = it.due_date ? `<span class="chip q">${esc(it.due_date)}</span>` : `<span class="chip">时间待确认</span>`;
-  const traceBadge = t === "OK" ? "" : `<span class="badge ${TRACE_CLS[t]}">${TRACE_TEXT[t]}</span>`;
-  const editedBadge = it.edited ? '<span class="badge gray">已人工修改</span>' : "";
+  const traceBadge = t === "OK" ? "" : `<span class="badge ${TRACE_CLS[t] || "gray"}">${TRACE_TEXT[t]}</span>`;
+  const editedBadge = it.edited && t !== "MANUAL" ? '<span class="badge gray">已人工修改</span>' : "";
   return `
     <div class="item" data-id="${it.id}">
       <div class="line1">
@@ -129,6 +140,7 @@ function itemHtml(it) {
             ${it.item_type === "ACTION" ? owner + due : ""}
             ${traceBadge}${editedBadge}
             <button class="btn ghost small btn-edit" data-id="${it.id}">编辑</button>
+            <button class="btn ghost small btn-del" data-id="${it.id}">删除</button>
           </div>
           ${it.quote ? `<div class="q">“${esc(it.quote)}”</div>` : ""}
         </div>
@@ -212,6 +224,8 @@ function bindItems() {
     });
   });
   document.querySelectorAll(".btn-edit").forEach((b) => b.addEventListener("click", () => openEdit(b.dataset.id)));
+  document.querySelectorAll(".btn-del").forEach((b) => b.addEventListener("click", (e) => { e.stopPropagation(); openDelete(b.dataset.id); }));
+  document.querySelectorAll(".btn-add").forEach((b) => b.addEventListener("click", () => openAdd(b.dataset.type)));
   document.querySelectorAll(".btn-cancel").forEach((b) => b.addEventListener("click", reload));
   document.querySelectorAll(".btn-save-item").forEach((b) => b.addEventListener("click", () => saveItem(b.dataset.id)));
 }
@@ -243,6 +257,77 @@ async function saveItem(itemId) {
   }
 }
 
+// ---------------- 弹窗（添加 / 删除二次确认）
+let modalOnOk = null;
+function openModal({ title, body, okText = "确定", danger = false, onOk }) {
+  $("#modalTitle").textContent = title;
+  $("#modalBody").innerHTML = body;
+  const okBtn = $("#modalOk");
+  okBtn.textContent = okText;
+  okBtn.className = "btn" + (danger ? " danger" : "");
+  modalOnOk = onOk;
+  $("#modalMask").classList.remove("hidden");
+  setTimeout(() => { const f = $("#modalBody [data-f]"); if (f) f.focus(); }, 30);
+}
+function closeModal() {
+  $("#modalMask").classList.add("hidden");
+  modalOnOk = null;
+}
+$("#modalCancel").addEventListener("click", closeModal);
+$("#modalMask").addEventListener("click", (e) => { if (e.target.id === "modalMask") closeModal(); });
+$("#modalOk").addEventListener("click", async () => { if (modalOnOk) { await modalOnOk(); } });
+
+function openAdd(type) {
+  const label = TYPE_LABEL[type] || "条目";
+  const extra = type === "ACTION"
+    ? `<div class="modal-row"><label>负责人<input data-f="owner_name" placeholder="留空 = 待确认" /></label>
+       <label>截止时间<input data-f="due_date" placeholder="留空 = 待确认" /></label></div>` : "";
+  openModal({
+    title: `添加一条${label}`,
+    okText: "添加",
+    body: `<div class="modal-row"><label>内容<input data-f="title" placeholder="一句话说清是什么" maxlength="500" /></label></div>
+           ${extra}
+           <div class="modal-row"><label>补充说明<textarea data-f="content" rows="2" placeholder="可不填"></textarea></label></div>
+           <div class="tiny muted" style="margin-top:6px">人工添加的条目没有原文出处，会标“人工添加”。</div>`,
+    onOk: async () => {
+      const val = (f) => ($(`#modalBody [data-f="${f}"]`)?.value || "").trim();
+      if (!val("title")) { toast("内容不能为空"); return; }
+      try {
+        await api(`/api/v1/meetings/${id}/items`, {
+          method: "POST",
+          body: JSON.stringify({ item_type: type, title: val("title"), content: val("content"), owner_name: val("owner_name"), due_date: val("due_date") }),
+        });
+        closeModal();
+        setDirty(true);
+        await reload();
+        toast(`已添加一条${label}`);
+      } catch (e) { toast("添加失败：" + e.message); }
+    },
+  });
+}
+
+function openDelete(itemId) {
+  const it = findItem(itemId);
+  if (!it) return;
+  openModal({
+    title: "确认删除？",
+    okText: "确认删除",
+    danger: true,
+    body: `<div class="del-preview">${TYPE_LABEL[it.item_type] || "条目"}：<b>${esc(it.title)}</b></div>
+           <div class="tiny muted" style="margin-top:8px">删除后这条不再出现在纪要里，也不能撤销。
+           如果是 AI 整理错了，删掉后再点“保存”即可；想找回来只能“重新整理”（会生成新版本）。</div>`,
+    onOk: async () => {
+      try {
+        await api(`/api/v1/items/${itemId}`, { method: "DELETE" });
+        closeModal();
+        setDirty(true);
+        await reload();
+        toast("已删除");
+      } catch (e) { toast("删除失败：" + e.message); }
+    },
+  });
+}
+
 async function reload() {
   render(await api(`/api/v1/meetings/${id}`));
 }
@@ -250,6 +335,13 @@ async function reload() {
 async function showSource(el) {
   document.querySelectorAll(".item").forEach((x) => x.classList.remove("active"));
   el.classList.add("active");
+  const cur = findItem(el.dataset.id);
+  if (cur && (cur.trace_status === "MANUAL" || !cur.quote)) {
+    $("#srcHint").classList.remove("hidden");
+    $("#srcBody").classList.add("hidden");
+    $("#srcHint").textContent = "这条是人工添加的，没有原文出处。想核对来源请用 AI 整理出的条目。";
+    return;
+  }
   try {
     const s = await api(`/api/v1/items/${el.dataset.id}/source`);
     $("#srcHint").classList.add("hidden");
