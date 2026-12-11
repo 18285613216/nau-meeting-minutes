@@ -18,7 +18,9 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.api.v1 import api_router
 from app.config import WEB_DIR, settings
+from app.db.base import init_db, table_names
 from app.envelope import fail, ok, trace_id_ctx
+from app.errors import ApiError
 
 START_AT = time.time()
 ASR_STATE: dict = {"ready": None, "detail": "未预热"}
@@ -36,6 +38,7 @@ async def lifespan(app: FastAPI):
         ASR_STATE.update(ready=ready, detail=detail)
         print(f"[ASR] {detail}")
 
+    init_db()   # 建表（幂等），评委拿到代码第一次启动就能用
     if settings.asr_mode != "none":
         threading.Thread(target=_warm, name="asr-warmup", daemon=True).start()
     yield
@@ -83,6 +86,12 @@ async def validation_handler(request: Request, exc: RequestValidationError):
     return JSONResponse(fail(422, msg, {"errors": exc.errors()[:3]}), status_code=422)
 
 
+@app.exception_handler(ApiError)
+async def api_error_handler(request: Request, exc: ApiError):
+    # 业务错误：已带用户能看懂的提示，原样回传（不包 500）
+    return JSONResponse(fail(exc.code, exc.message, exc.data), status_code=exc.status_code)
+
+
 @app.exception_handler(Exception)
 async def unhandled_handler(request: Request, exc: Exception):
     # 不把堆栈丢给前端；细节写服务端日志
@@ -93,7 +102,21 @@ async def unhandled_handler(request: Request, exc: Exception):
 # ---------------------------------------------------------------- 接口
 @app.get("/api/v1/health", summary="健康检查：启动脚本与评委先看这个")
 async def health():
-    return ok({**settings.public(), "asr_ready": ASR_STATE["ready"], "asr_detail": ASR_STATE["detail"], "uptime_s": round(time.time() - START_AT, 1)})
+    try:
+        tables = table_names()
+        db_ok = "camp.db" in " ".join(tables) or "meeting" in tables
+        db_info = {"status": "ok" if db_ok else "empty", "tables": len(tables)}
+    except Exception as exc:  # 数据库坏了也要能回一个可读的健康检查
+        db_info = {"status": "error", "detail": str(exc)[:200]}
+    return ok(
+        {
+            **settings.public(),
+            "asr_ready": ASR_STATE["ready"],
+            "asr_detail": ASR_STATE["detail"],
+            "db_detail": db_info,
+            "uptime_s": round(time.time() - START_AT, 1),
+        }
+    )
 
 
 @app.get("/api/v1/time", summary="联调冒烟接口")

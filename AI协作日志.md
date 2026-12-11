@@ -9,3 +9,4 @@
 | 2026-12-11 | 执行 Step 0：目录归位、装 Python 3.12、建 venv、写最小骨架 | `run.py`/`main.py`/`envelope.py`/`start.bat`/`requirements.txt`/原生页面 | 我坚持"先跑通再写业务"：逐条 curl 验证 `code=0`、`/docs` 200、`pytest` 4 passed；把"没 Key"改成 mock 模式，避免演示时因缺 Key 挂掉 |
 | 2026-12-11 | 让 faster-whisper 在本机跑通（T2 语音链路） | 定位 `av>=17` 删除 `metadata_errors` 导致 TypeError；给出 `av==15.1.0` 与启动预检提示 | 用讲师 demo 里的真实会议录音（293 秒）实测：165 段 / 105 秒 / 2.8× 实时；发现同音错字（差率、掩饰、圆形、礼航），据此确定"转写→人工校对→整理"三步，不让 AI 直接吃错字 |
 | 2026-12-11 | 写提交物 README（评委照它启动） | 三步启动、FAQ 6 条、已实现/未实现对照表 | 我按"没装过的人照做"重排顺序，把 mock 模式与 ASR 可选组件写进首页；每条坑都是今天真踩过的，不是猜的 |
+| 2026-12-11 | D1：把 PRD 落成代码（15 张表 + 新建/整理/溯源接口 + 两个页面） | `models.py` 15 张表、`segmenter.py` 切句、`trace.py` 四态溯源、`provider/mock.py` 规则引擎、`meetings.py` 业务、`index.html`/`detail.html`、`seed_demo.py`、12 条测试 | 我抽查了两场样例会议的整理结果：先发现"同句后半截丢说话人"导致任务没有负责人，以及"12 月 9 号之前"因空格匹配不到截止时间，都改掉后重跑；`pytest tests -q` 12 passed；curl 验证 `/`、`/detail.html?id=1`、`/api/v1/meetings` 都是 200，health 显示 15 张表、llm_mode=mock |

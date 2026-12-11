@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>会议详情 · 会议纪要助手</title>
+<link rel="stylesheet" href="/app.css" />
+</head>
+<body>
+<header class="top">
+  <div class="wrap">
+    <a class="logo" href="/">会议<span>纪要</span>助手</a>
+    <span class="badge gray small" id="modeBadge">…</span>
+    <div class="spacer"></div>
+    <a class="btn ghost" href="/">← 返回列表</a>
+    <button class="btn" id="btnReanalyze">重新整理</button>
+  </div>
+</header>
+
+<main class="wrap">
+  <div class="detail-head">
+    <div style="flex:1;min-width:240px">
+      <h1 id="title">加载中…</h1>
+      <div class="muted small" id="sub"></div>
+    </div>
+    <span class="badge gray" id="stateBadge">-</span>
+  </div>
+
+  <div class="stats" id="stats"></div>
+
+  <div class="grid-2">
+    <div>
+      <div class="card summary" id="summaryCard">
+        <div class="muted small" style="margin-bottom:4px">会议摘要</div>
+        <div id="summary">还没有整理结果。点右上角“重新整理”。</div>
+      </div>
+
+      <div class="section">
+        <h3>已确定结论 <span class="n" id="nC"></span></h3>
+        <div id="conclusions"></div>
+      </div>
+      <div class="section">
+        <h3>待确认问题 <span class="n" id="nQ"></span></h3>
+        <div id="questions"></div>
+      </div>
+      <div class="section">
+        <h3>任务清单 <span class="n" id="nA"></span></h3>
+        <div id="actions"></div>
+      </div>
+    </div>
+
+    <aside class="side">
+      <div class="card">
+        <div class="row"><b>原文出处</b><div class="spacer"></div><span class="tiny muted" id="srcKey"></span></div>
+        <div id="srcHint" class="muted small" style="margin-top:6px">点左边任意一条，这里显示它对应的原文句子。</div>
+        <div id="srcBody" class="hidden">
+          <div class="source-txt" id="srcText"></div>
+          <div class="ctx" id="srcCtx"></div>
+          <div class="tiny" id="srcStatus" style="margin-top:8px"></div>
+        </div>
+      </div>
+      <div class="card" style="margin-top:14px;padding:14px 16px">
+        <div class="row"><b class="small">完整逐字稿</b><div class="spacer"></div>
+          <button class="btn ghost small" id="btnFull">展开</button></div>
+        <div id="fullText" class="hidden source-txt tiny" style="max-height:340px;overflow:auto"></div>
+      </div>
+    </aside>
+  </div>
+</main>
+
+<script>
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const id = new URLSearchParams(location.search).get("id");
+
+async function api(path, opt = {}) {
+  const res = await fetch(path, { headers: { "Content-Type": "application/json" }, ...opt });
+  let body;
+  try { body = await res.json(); } catch { body = { code: -1, message: `服务返回异常（HTTP ${res.status}）` }; }
+  if (body.code !== 0) throw new Error(body.message || "请求失败");
+  return body.data;
+}
+
+const TYPE_LABEL = { CONCLUSION: "结论", QUESTION: "待确认", ACTION: "任务" };
+const TRACE_TEXT = { OK: "原文可定位", PARTIAL: "原文部分匹配", UNVERIFIED: "未找到原文，请人工核对" };
+const TRACE_CLS = { OK: "ok", PARTIAL: "warn", UNVERIFIED: "danger" };
+
+function itemHtml(it) {
+  const t = it.trace_status || "UNVERIFIED";
+  const owner = it.owner_name ? `<span class="chip a">${esc(it.owner_name)}</span>` : `<span class="chip">负责人待确认</span>`;
+  const due = it.due_date ? `<span class="chip q">${esc(it.due_date)}</span>` : `<span class="chip">时间待确认</span>`;
+  return `
+    <div class="item" data-id="${it.id}">
+      <div class="line1">
+        <span class="dot ${TRACE_CLS[t]}"></span>
+        <div class="body">
+          <div class="title">${esc(it.title)}</div>
+          <div class="meta">
+            <span class="chip">${TYPE_LABEL[it.item_type] || it.item_type}</span>
+            ${it.item_type === "ACTION" ? owner + due : ""}
+            <span class="badge ${TRACE_CLS[t]}">${TRACE_TEXT[t]}</span>
+            ${it.edited ? '<span class="badge gray">已人工修改</span>' : ""}
+          </div>
+          ${it.quote ? `<div class="q">“${esc(it.quote)}”</div>` : ""}
+        </div>
+      </div>
+    </div>`;
+}
+
+function render(d) {
+  const m = d.meeting;
+  document.title = `${m.title} · 会议纪要助手`;
+  $("#title").textContent = m.title;
+  $("#sub").textContent = [m.meeting_date, (m.participants || []).join("、")].filter(Boolean).join(" · ") || "未填会议信息";
+  const a = d.analysis || {};
+  const mock = a.is_mock;
+  const badge = $("#modeBadge");
+  badge.className = "badge small " + (mock ? "mock" : "live");
+  badge.textContent = mock ? "规则模式（未接真实模型）" : `真实模型 · ${a.model || ""}`;
+  const st = $("#stateBadge");
+  st.className = "badge " + (a.status === "DONE" ? "ok" : a.status === "FAILED" ? "danger" : "gray");
+  st.textContent = a.status === "DONE" ? "已整理" : a.status === "FAILED" ? "整理失败" : "未整理";
+
+  $("#stats").innerHTML = a.status === "DONE" ? `
+    <div class="stat"><b>${a.trace_ok ?? 0}</b> 条原文可定位</div>
+    <div class="stat"><b>${a.trace_partial ?? 0}</b> 条部分匹配</div>
+    <div class="stat"><b>${a.trace_unverified ?? 0}</b> 条需人工核对</div>
+    <div class="stat">耗时 <b>${a.cost_ms ?? 0}</b> ms</div>
+    <div class="stat">纪要版本 <b>v${d.minutes?.revision_no ?? 0}</b></div>` : "";
+
+  $("#summary").textContent = d.minutes?.summary || "还没有整理结果。点右上角“重新整理”。";
+  const items = d.items || { conclusions: [], questions: [], actions: [] };
+  $("#nC").textContent = `${items.conclusions.length} 条`;
+  $("#nQ").textContent = `${items.questions.length} 条`;
+  $("#nA").textContent = `${items.actions.length} 条`;
+  $("#conclusions").innerHTML = items.conclusions.map(itemHtml).join("") || '<div class="empty">这次没有已确定的结论</div>';
+  $("#questions").innerHTML = items.questions.map(itemHtml).join("") || '<div class="empty">没有待确认事项</div>';
+  $("#actions").innerHTML = items.actions.map(itemHtml).join("") || '<div class="empty">没有提取到任务</div>';
+
+  document.querySelectorAll(".item").forEach((el) => el.addEventListener("click", () => showSource(el)));
+  $("#fullText").textContent = d.content || "";
+}
+
+async function showSource(el) {
+  document.querySelectorAll(".item").forEach((x) => x.classList.remove("active"));
+  el.classList.add("active");
+  try {
+    const s = await api(`/api/v1/items/${el.dataset.id}/source`);
+    $("#srcHint").classList.add("hidden");
+    $("#srcBody").classList.remove("hidden");
+    $("#srcKey").textContent = s.quote_seg_key || "未定位";
+    const seg = s.segment_text || "";
+    const q = s.quote || "";
+    let html = esc(seg);
+    const at = q && seg.indexOf(q) >= 0 ? seg.indexOf(q) : -1;
+    if (at >= 0) {
+      html = esc(seg.slice(0, at)) + "<mark>" + esc(q) + "</mark>" + esc(seg.slice(at + q.length));
+    }
+    $("#srcText").innerHTML = html || esc(q);
+    const ctx = [];
+    if (s.context_before?.length) ctx.push("前文：" + esc(s.context_before.join(" ")));
+    if (s.context_after?.length) ctx.push("后文：" + esc(s.context_after.join(" ")));
+    $("#srcCtx").innerHTML = ctx.join("<br>");
+    const t = s.trace_status;
+    $("#srcStatus").innerHTML = `<span class="badge ${TRACE_CLS[t]}">${TRACE_TEXT[t]}</span>` +
+      (s.found_in_transcript ? ' <span class="muted">该句逐字出现在原文中</span>' : ' <span class="muted">原文中未逐字匹配，建议核对</span>');
+  } catch (e) {
+    $("#srcText").textContent = "取原文失败：" + e.message;
+  }
+}
+
+$("#btnFull").addEventListener("click", () => {
+  const f = $("#fullText");
+  f.classList.toggle("hidden");
+  $("#btnFull").textContent = f.classList.contains("hidden") ? "展开" : "收起";
+});
+
+$("#btnReanalyze").addEventListener("click", async () => {
+  const btn = $("#btnReanalyze");
+  btn.disabled = true; btn.innerHTML = '<span class="spin" style="border-color:#1c2330;border-top-color:transparent"></span> 整理中…';
+  try {
+    await api(`/api/v1/meetings/${id}/analyze?force=true`, { method: "POST" });
+    const d = await api(`/api/v1/meetings/${id}`);
+    render(d);
+  } catch (e) {
+    alert("整理失败：" + e.message);
+  } finally {
+    btn.disabled = false; btn.textContent = "重新整理";
+  }
+});
+
+(async () => {
+  if (!id) { location.href = "/"; return; }
+  try { render(await api(`/api/v1/meetings/${id}`)); }
+  catch (e) { $("#title").textContent = "加载失败"; $("#summary").textContent = e.message; }
+})();
+</script>
+</body>
+</html>

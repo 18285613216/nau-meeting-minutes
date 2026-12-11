@@ -1,0 +1,66 @@
+"""会议接口：新建 / 列表 / 详情 / 分析 / 条目原文。"""
+from __future__ import annotations
+
+from fastapi import APIRouter, Depends, Query
+from pydantic import BaseModel, Field
+from sqlalchemy.orm import Session
+
+from app.db.base import get_db
+from app.envelope import ok
+from app.services import meetings as svc
+
+router = APIRouter(tags=["meetings"])
+
+
+class MeetingCreate(BaseModel):
+    content: str = Field(..., description="会议逐字稿正文")
+    title: str = Field("", description="会议名称，留空自动按时间生成")
+    meeting_date: str = Field("", description="会议时间原文写法，如 12月1日 15:00")
+    project_id: int | None = Field(None, description="归到哪个项目（T2 多会议）")
+
+
+@router.post("/meetings", status_code=201, summary="新建会议（自动切句入库）")
+def create_meeting(payload: MeetingCreate, db: Session = Depends(get_db)):
+    meeting = svc.create_meeting(
+        db,
+        content=payload.content,
+        title=payload.title,
+        meeting_date=payload.meeting_date,
+        project_id=payload.project_id,
+    )
+    return ok(
+        {
+            "id": meeting.id,
+            "title": meeting.title,
+            "meeting_date": meeting.meeting_date,
+            "participants": meeting.participants or [],
+        },
+        message="会议已创建，可以开始整理",
+    )
+
+
+@router.get("/meetings", summary="会议列表")
+def list_meetings(
+    q: str = Query("", description="按名称搜索"),
+    limit: int = Query(20, ge=1, le=100),
+    offset: int = Query(0, ge=0),
+    db: Session = Depends(get_db),
+):
+    return ok(svc.list_meetings(db, q=q, limit=limit, offset=offset))
+
+
+@router.get("/meetings/{meeting_id}", summary="会议详情（含逐字稿、分句、纪要、条目）")
+def get_meeting(meeting_id: int, db: Session = Depends(get_db)):
+    return ok(svc.get_detail(db, meeting_id))
+
+
+@router.post("/meetings/{meeting_id}/analyze", summary="整理会议（模型 + 逐条溯源校验）")
+def analyze(meeting_id: int, force: bool = Query(False, description="true=忽略缓存重新分析"), db: Session = Depends(get_db)):
+    data = svc.analyze_meeting(db, meeting_id, force=force)
+    return ok(data, message="整理完成" + ("（mock 规则引擎，未接真实模型）" if data["analysis"]["is_mock"] else ""))
+
+
+@router.get("/meetings/{meeting_id}/minutes", summary="只取纪要头 + 条目")
+def get_minutes(meeting_id: int, db: Session = Depends(get_db)):
+    detail = svc.get_detail(db, meeting_id)
+    return ok({k: detail[k] for k in ("meeting", "analysis", "minutes", "items", "items_flat")})

@@ -1,97 +1,144 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
 <head>
-<meta charset="UTF-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>会议纪要助手</title>
-<style>
-  :root { --fg:#1b2430; --muted:#6b7785; --line:#e3e7ec; --brand:#2f6feb; --bg:#f7f8fa; --ok:#1f9d55; --warn:#c2410c; }
-  * { box-sizing: border-box; }
-  body { margin:0; font:15px/1.7 -apple-system,"Segoe UI","Microsoft YaHei",sans-serif; color:var(--fg); background:var(--bg); }
-  header { background:#fff; border-bottom:1px solid var(--line); padding:18px 28px; display:flex; align-items:baseline; gap:12px; }
-  header h1 { font-size:18px; margin:0; }
-  header .sub { color:var(--muted); font-size:13px; }
-  main { max-width:920px; margin:28px auto; padding:0 20px; display:grid; gap:16px; }
-  .card { background:#fff; border:1px solid var(--line); border-radius:10px; padding:18px 20px; }
-  .card h2 { font-size:14px; margin:0 0 10px; color:var(--muted); font-weight:600; letter-spacing:.02em; }
-  .row { display:flex; gap:10px; flex-wrap:wrap; align-items:center; }
-  button { border:1px solid var(--brand); background:var(--brand); color:#fff; padding:8px 16px; border-radius:8px; cursor:pointer; font-size:14px; }
-  button.ghost { background:#fff; color:var(--brand); }
-  button:disabled { opacity:.55; cursor:not-allowed; }
-  code, .mono { font-family:ui-monospace,Consolas,monospace; font-size:13px; }
-  pre { background:#0f172a; color:#e2e8f0; padding:12px 14px; border-radius:8px; overflow:auto; font-size:12.5px; max-height:320px; }
-  .pill { display:inline-block; padding:2px 9px; border-radius:999px; font-size:12px; border:1px solid var(--line); color:var(--muted); }
-  .pill.ok { color:var(--ok); border-color:#bfe6ce; background:#f2fbf6; }
-  .pill.warn { color:var(--warn); border-color:#f3d2bd; background:#fdf6f1; }
-  dl { display:grid; grid-template-columns:120px 1fr; gap:6px 12px; margin:0; }
-  dt { color:var(--muted); }
-  dd { margin:0; }
-</style>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>会议纪要助手 · 列表</title>
+<link rel="stylesheet" href="/app.css" />
 </head>
 <body>
-<header>
-  <h1>会议纪要助手</h1>
-  <span class="sub">T1 逐字稿整理 · T2 多材料问答与语音</span>
+<header class="top">
+  <div class="wrap">
+    <div class="logo">会议<span>纪要</span>助手</div>
+    <span class="badge gray small" id="modeBadge">连接中…</span>
+    <div class="spacer"></div>
+    <button class="btn primary" id="btnNew">＋ 新建会议</button>
+  </div>
 </header>
 
-<main>
-  <section class="card">
-    <h2>服务状态</h2>
-    <dl id="health"><dt>加载中</dt><dd>…</dd></dl>
-  </section>
-
-  <section class="card">
-    <h2>联调冒烟</h2>
-    <div class="row">
-      <button id="btn-time">调用 /api/v1/time</button>
-      <span class="pill" id="verdict">未请求</span>
-    </div>
-    <pre id="out">点击按钮，观察统一信封 {code, message, data, trace_id}</pre>
-  </section>
-
-  <section class="card">
-    <h2>说明</h2>
-    <p style="margin:0;color:var(--muted)">
-      本页面由 FastAPI 直接托管，不需要 Node 构建。业务功能（上传逐字稿 → 生成纪要 → 任务）在后续版本接入。
-    </p>
-  </section>
+<main class="wrap">
+  <div class="toolbar">
+    <input type="search" id="q" placeholder="搜索会议名称…" />
+    <span class="muted small" id="total"></span>
+    <div class="spacer"></div>
+    <span class="muted tiny" id="hint">点一条会议 → 查看整理结果与原文出处</span>
+  </div>
+  <div class="mt-list" id="list"></div>
+  <div class="empty hidden" id="empty">还没有会议。点右上角“新建会议”，把一段逐字稿粘进去试试。</div>
 </main>
+
+<!-- 新建会议 -->
+<div class="mask hidden" id="mask">
+  <div class="card">
+    <h3>新建会议</h3>
+    <div class="form">
+      <label>会议名称（可留空，自动按时间生成）</label>
+      <input id="fTitle" placeholder="例：AI 分享会筹备会议" />
+      <label>会议时间（原文怎么写都行）</label>
+      <input id="fDate" placeholder="例：12月1日 15:00" />
+      <label>会议逐字稿 <span class="red">*</span>（粘贴文字即可，说话人写成“陈晨：xxx”会自动识别）</label>
+      <textarea id="fContent" placeholder="陈晨：人都到齐了，开始吧。&#10;王悦：先说时间吧，我这边 12 月 11 号下午有空。"></textarea>
+      <div class="err" id="fErr"></div>
+      <div class="row" style="justify-content:flex-end;margin-top:10px">
+        <button class="btn ghost" id="btnCancel">取消</button>
+        <button class="btn primary" id="btnCreate">创建并整理</button>
+      </div>
+    </div>
+  </div>
+</div>
 
 <script>
 const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
-async function api(path, init = {}) {
-  const res = await fetch(path, init);
-  const body = await res.json().catch(() => ({}));
-  const trace = res.headers.get("X-Trace-Id") || body.trace_id || "-";
-  return { status: res.status, ok: res.ok && body.code === 0, body, trace };
+async function api(path, opt = {}) {
+  const res = await fetch(path, { headers: { "Content-Type": "application/json" }, ...opt });
+  let body;
+  try { body = await res.json(); } catch { body = { code: -1, message: `服务返回异常（HTTP ${res.status}）` }; }
+  if (body.code !== 0) throw new Error(body.message || "请求失败");
+  return body.data;
 }
 
-function renderHealth(h) {
-  if (!h.ok) { $("#health").innerHTML = "<dt>状态</dt><dd>接口异常</dd>"; return; }
-  const d = h.body.data;
-  $("#health").innerHTML = `
-    <dt>版本</dt><dd>${d.app_name} ${d.version}</dd>
-    <dt>模型</dt><dd><span class="pill ${d.llm_mode === 'live' ? 'ok' : 'warn'}">${d.llm_mode}</span> ${d.llm_model}</dd>
-    <dt>语音</dt><dd>${d.asr_mode}</dd>
-    <dt>数据库</dt><dd>${d.db}</dd>
-    <dt>运行时长</dt><dd>${d.uptime_s}s</dd>`;
-}
-
-$("#btn-time").onclick = async () => {
-  const btn = $("#btn-time"); btn.disabled = true;
+async function loadHealth() {
   try {
-    const r = await api("/api/v1/time");
-    $("#verdict").className = "pill " + (r.ok ? "ok" : "warn");
-    $("#verdict").textContent = r.ok ? `code=0 · HTTP ${r.status}` : `HTTP ${r.status}`;
-    $("#out").textContent = `X-Trace-Id: ${r.trace}\n\n` + JSON.stringify(r.body, null, 2);
+    const h = await api("/api/v1/health");
+    const b = $("#modeBadge");
+    const mock = h.llm_mode === "mock";
+    b.className = "badge small " + (mock ? "mock" : "live");
+    b.textContent = mock ? "规则模式（未接真实模型）" : `真实模型 · ${h.llm_model}`;
+    if (h.db_detail && h.db_detail.status !== "ok") b.textContent += " · 数据库异常";
   } catch (e) {
-    $("#verdict").className = "pill warn"; $("#verdict").textContent = "网络错误";
-    $("#out").textContent = String(e);
-  } finally { btn.disabled = false; }
-};
+    $("#modeBadge").textContent = "服务未启动";
+  }
+}
 
-api("/api/v1/health").then(renderHealth).catch(() => renderHealth({ ok: false }));
+function renderList(items, total) {
+  $("#total").textContent = `共 ${total} 场会议`;
+  $("#empty").classList.toggle("hidden", total > 0);
+  $("#list").innerHTML = items.map((m) => {
+    const c = m.counts || {};
+    const st = m.status === "DONE" ? "已整理" : m.status === "FAILED" ? "整理失败" : "未整理";
+    const stCls = m.status === "DONE" ? "ok" : m.status === "FAILED" ? "danger" : "gray";
+    return `
+      <div class="card mt-item" data-id="${m.id}">
+        <div style="flex:1;min-width:0">
+          <div class="t">${esc(m.title)}</div>
+          <div class="p">${esc(m.meeting_date || "未填时间")} · ${esc((m.participants || []).join("、") || "未识别说话人")} · ${m.is_mock ? "规则模式" : "真实模型"}</div>
+          <div class="counts">
+            <span class="chip c">结论 ${c.CONCLUSION || 0}</span>
+            <span class="chip q">待确认 ${c.QUESTION || 0}</span>
+            <span class="chip a">任务 ${c.ACTION || 0}</span>
+          </div>
+        </div>
+        <span class="badge ${stCls}">${st}</span>
+        <a class="btn" href="/detail.html?id=${m.id}">查看 →</a>
+      </div>`;
+  }).join("");
+  document.querySelectorAll(".mt-item").forEach((el) => {
+    el.addEventListener("click", (e) => {
+      if (e.target.tagName === "A") return;
+      location.href = `/detail.html?id=${el.dataset.id}`;
+    });
+  });
+}
+
+let timer = null;
+async function loadList() {
+  try {
+    const q = $("#q").value.trim();
+    const data = await api(`/api/v1/meetings?q=${encodeURIComponent(q)}`);
+    renderList(data.items, data.total);
+  } catch (e) {
+    $("#list").innerHTML = `<div class="empty">加载失败：${esc(e.message)}</div>`;
+  }
+}
+
+$("#q").addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(loadList, 250); });
+$("#btnNew").addEventListener("click", () => { $("#mask").classList.remove("hidden"); $("#fTitle").focus(); });
+$("#btnCancel").addEventListener("click", () => $("#mask").classList.add("hidden"));
+$("#mask").addEventListener("click", (e) => { if (e.target.id === "mask") $("#mask").classList.add("hidden"); });
+
+$("#btnCreate").addEventListener("click", async () => {
+  const btn = $("#btnCreate");
+  const content = $("#fContent").value.trim();
+  $("#fErr").textContent = "";
+  if (!content) { $("#fErr").textContent = "请先粘贴逐字稿"; return; }
+  btn.disabled = true; btn.innerHTML = '<span class="spin"></span> 创建并整理中…';
+  try {
+    const m = await api("/api/v1/meetings", {
+      method: "POST",
+      body: JSON.stringify({ title: $("#fTitle").value.trim(), meeting_date: $("#fDate").value.trim(), content }),
+    });
+    await api(`/api/v1/meetings/${m.id}/analyze`, { method: "POST" });
+    location.href = `/detail.html?id=${m.id}`;
+  } catch (e) {
+    $("#fErr").textContent = e.message;
+    btn.disabled = false; btn.textContent = "创建并整理";
+  }
+});
+
+loadHealth();
+loadList();
 </script>
 </body>
 </html>

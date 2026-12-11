@@ -79,16 +79,21 @@ D:\NAU-AI-Camp\
 ├── app\                 提交物主体
 │   ├── app\main.py      入口：统一信封 + trace_id + 静态托管
 │   ├── app\envelope.py  {code,message,data,trace_id}
-│   ├── app\api\v1\      业务接口（当前：asr）
-│   ├── app\services\    能力层（当前：asr）
-│   ├── web\index.html   原生页面，无需 Node
-│   ├── tests\           冒烟测试
+│   ├── app\db\          models.py（15 张表）+ base.py（连接/建表）
+│   ├── app\api\v1\      asr / meetings / projects
+│   ├── app\services\    asr / segmenter（切句）/ trace（溯源）/ meetings（业务）/ provider（mock+live）
+│   ├── web\index.html   会议列表页（原生 JS，无需 Node）
+│   ├── web\detail.html  整理结果 + 原文回跳页
+│   ├── scripts\          seed_demo.py（一键造演示数据）、probe_llm.py
+│   ├── tests\            12 条自动化测试
+│   ├── data\             SQLite 临时库（测试用，不提交）
 │   ├── run.py / start.bat / requirements*.txt / .env.example
 ├── docs\                00–07 设计与验收文档
 ├── samples\             会议逐字稿样例（含一段真实录音的转写）
 ├── scripts\             环境体检、模型探测
 ├── evidence\            Step 0 证据、测试记录
 └── reference\           官方 demo / 语音课件（只读参考，不提交）
+```
 ```
 
 ---
@@ -101,10 +106,29 @@ D:\NAU-AI-Camp\
 | 异常兜底 | ✅ | 404/422/500 都返回信封，不把堆栈丢给前端 |
 | 静态页面托管 | ✅ | 不依赖 Node 构建 |
 | 语音转文字 | ✅ | 本地 faster-whisper，无 Key 可用 |
-| 逐字稿四类结果整理 | ⬜ 开发中 | T1 核心 |
-| 原文溯源定位 | ⬜ 开发中 | 每条结论带 `quote` + 段落号 + 字符区间 |
-| 人工修改 / 保存 / 导出 | ⬜ 开发中 | T1 核心 |
-| 多材料问答 | ⬜ 开发中 | T2 |
+| 新建会议 + 逐字稿入库 | ✅ | 空输入 400、超长 400，切句带精确字符偏移 |
+| 逐字稿四类结果整理 | ✅（mock 规则版） | 摘要 / 已确定结论 / 待确认问题 / 任务；接 Key 后自动换真模型 |
+| 原文溯源定位 | ✅ | 每条结果带 quote + 句子编号 + 字符区间；核对面板可点回原文高亮 |
+| 结果置信与不编造 | ✅ | 负责人/时间缺失留空显示"待确认"，不猜 |
+| 人工修改 / 保存 / 导出 | ⬜ D2 | T1 核心，下一步 |
+| 多材料问答 | ⬜ T2 | 进阶题 |
+| 导出与未保存提醒 | ⬜ D2 | |
+
+### 现在就能试的三步
+
+```bash
+# 1. 造演示数据（建一个项目 + 导入两场会议 + 自动整理）
+.venv\Scripts\python scripts\seed_demo.py
+
+# 2. 启动
+start.bat      # 或 .venv\Scripts\python -m uvicorn app.main:app --port 8000
+
+# 3. 打开
+http://127.0.0.1:8000/            # 会议列表
+http://127.0.0.1:8000/detail.html?id=1   # 整理结果 + 原文回跳
+```
+
+接口一览：`POST/GET /api/v1/meetings`、`GET /api/v1/meetings/{id}`、`POST /api/v1/meetings/{id}/analyze`、`GET /api/v1/meetings/{id}/minutes`、`GET /api/v1/items/{id}/source`、`POST/GET /api/v1/projects`、`POST /api/v1/asr`。
 
 ---
 

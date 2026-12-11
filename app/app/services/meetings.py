@@ -1,0 +1,425 @@
+"""会议业务：新建（切句入库）→ 分析（调模型 + 逐条溯源）→ 详情/列表。
+
+三个原则写在代码里：
+1. 分析失败不清空任何东西：逐字稿、分句都在，只把 analysis 标 FAILED。
+2. 每条结论都带原文片段和句子编号，溯源校验不过就标 UNVERIFIED，前端必须显示出来。
+3. 不编造：模型没给负责人/时间，就留空并标"待确认"。
+"""
+from __future__ import annotations
+
+from datetime import datetime, timezone
+
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from app.config import settings
+from app.db.models import (
+    AuditLog,
+    Meeting,
+    MeetingAnalysis,
+    MeetingDocument,
+    MeetingSegment,
+    Minutes,
+    MinutesItem,
+    Project,
+    ProjectMeeting,
+)
+from app.errors import ApiError, NotFound
+from app.services.provider import get_provider
+from app.services.provider.base import ProviderError
+from app.services.segmenter import content_hash, split_segments, speakers
+from app.services.trace import locate
+
+
+def _now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+# ---------------------------------------------------------------- 新建
+def create_meeting(
+    db: Session,
+    content: str,
+    title: str = "",
+    meeting_date: str = "",
+    project_id: int | None = None,
+) -> Meeting:
+    content = (content or "").strip()
+    if not content:
+        raise ApiError("EMPTY_CONTENT", "会议内容为空：请粘贴逐字稿，或先在“录音转写”里上传音频", 400)
+    if len(content) > 200_000:
+        raise ApiError("CONTENT_TOO_LONG", f"逐字稿太长（{len(content)} 字），请拆成多场会议再整理", 400)
+
+    segments = split_segments(content)
+    if not segments:
+        raise ApiError("NO_SEGMENT", "没能从内容里切出句子，请检查逐字稿格式", 400)
+
+    if project_id:
+        if not db.get(Project, project_id):
+            raise NotFound("项目")
+
+    meeting = Meeting(
+        title=(title or "").strip() or f"会议 {_now().strftime('%m-%d %H:%M')}",
+        meeting_date=(meeting_date or "").strip(),
+        participants=speakers(content),
+    )
+    db.add(meeting)
+    db.flush()
+
+    db.add(
+        MeetingDocument(
+            meeting_id=meeting.id,
+            content=content,
+            content_hash=content_hash(content),
+            char_count=len(content),
+        )
+    )
+    for seg in segments:
+        db.add(
+            MeetingSegment(
+                meeting_id=meeting.id,
+                seg_no=seg.seg_no,
+                seg_key=seg.seg_key,
+                speaker=seg.speaker,
+                text=seg.text,
+                char_start=seg.char_start,
+                char_end=seg.char_end,
+            )
+        )
+    if project_id:
+        next_seq = db.scalar(select(func.max(ProjectMeeting.seq)).where(ProjectMeeting.project_id == project_id)) or 0
+        db.add(ProjectMeeting(project_id=project_id, meeting_id=meeting.id, seq=next_seq + 1))
+
+    db.commit()
+    db.refresh(meeting)
+    return meeting
+
+
+# ---------------------------------------------------------------- 分析
+def analyze_meeting(db: Session, meeting_id: int, force: bool = False) -> dict:
+    meeting = db.get(Meeting, meeting_id)
+    if not meeting or meeting.deleted:
+        raise NotFound("会议")
+
+    doc = db.scalar(
+        select(MeetingDocument).where(MeetingDocument.meeting_id == meeting_id).order_by(MeetingDocument.id.desc())
+    )
+    if not doc:
+        raise ApiError("NO_CONTENT", "这场会议还没有逐字稿，请先补充内容", 400)
+
+    # 已经分析成功过、且没要求强制重跑 → 直接返回上次结果（同一份原文不重复花钱）
+    if not force:
+        prev = db.scalar(
+            select(MeetingAnalysis)
+            .where(MeetingAnalysis.meeting_id == meeting_id, MeetingAnalysis.status == "DONE")
+            .order_by(MeetingAnalysis.id.desc())
+        )
+        if prev:
+            return _build_result(db, meeting, prev)
+
+    segments = list(
+        db.scalars(
+            select(MeetingSegment).where(MeetingSegment.meeting_id == meeting_id).order_by(MeetingSegment.seg_no)
+        )
+    )
+    from app.services.segmenter import Segment
+
+    seg_objs = [
+        Segment(s.seg_no, s.seg_key, s.speaker or "", s.text, s.char_start, s.char_end) for s in segments
+    ]
+
+    project_id = db.scalar(select(ProjectMeeting.project_id).where(ProjectMeeting.meeting_id == meeting_id))
+    analysis = MeetingAnalysis(
+        meeting_id=meeting_id,
+        project_id=project_id,
+        status="RUNNING",
+        provider=settings.llm_mode,
+        model=(settings.llm_model or "rule-based") if settings.llm_ready else "rule-based",
+        prompt_version="v1",
+    )
+    db.add(analysis)
+    db.commit()
+    db.refresh(analysis)
+
+    try:
+        provider = get_provider()
+        result = provider.analyze(doc.content, seg_objs, meeting.title)
+    except ProviderError as exc:
+        analysis.status = "FAILED"
+        analysis.error_message = str(exc)[:2000]
+        db.commit()
+        raise ApiError(
+            "ANALYZE_FAILED",
+            f"分析失败：{exc}。逐字稿和分句都已保留，点“重新分析”可以重试。",
+            502,
+            data={"analysis_id": analysis.id, "retryable": True},
+        ) from exc
+
+    last_rev = db.scalar(select(func.max(Minutes.revision_no)).where(Minutes.meeting_id == meeting_id)) or 0
+    minutes = Minutes(
+        analysis_id=analysis.id,
+        meeting_id=meeting_id,
+        summary=result.summary or "",
+        summary_source_refs=[],
+        revision_no=last_rev + 1,
+        prompt_version="v1",
+        model=result.model or analysis.model,
+        origin="AI",
+    )
+    db.add(minutes)
+    db.flush()
+
+    trace_counts = {"OK": 0, "PARTIAL": 0, "UNVERIFIED": 0}
+    facts: list[dict] = []
+    order = {"CONCLUSION": 0, "QUESTION": 1, "ACTION": 2}
+    items = sorted(result.items, key=lambda x: order.get(x.get("item_type", "QUESTION"), 9))
+    for idx, it in enumerate(items):
+        quote = (it.get("quote") or "").strip()
+        loc = locate(quote, doc.content, seg_objs)
+        trace_status = loc["trace_status"]
+        trace_counts[trace_status] += 1
+        db.add(
+            MinutesItem(
+                minutes_id=minutes.id,
+                meeting_id=meeting_id,
+                item_type=it.get("item_type", "QUESTION"),
+                title=(it.get("title") or quote)[:300],
+                content=it.get("content") or quote,
+                content_status="CONFIRMED" if trace_status == "OK" else "UNVERIFIED",
+                owner_name=it.get("owner_name"),
+                owner_status=it.get("owner_status"),
+                due_date=it.get("due_date"),
+                due_date_status=it.get("due_date_status"),
+                quote=quote,
+                quote_seg_key=loc["seg_key"],
+                quote_char_start=loc["char_start"],
+                quote_char_end=loc["char_end"],
+                trace_status=trace_status,
+                confidence=float(it.get("confidence") or 0.0),
+                origin="AI",
+                sort_no=idx,
+                status="CONFIRMED",
+            )
+        )
+        facts.append(
+            {
+                "quote": quote,
+                "quote_seg_key": loc["seg_key"],
+                "quote_char_start": loc["char_start"],
+                "quote_char_end": loc["char_end"],
+                "trace_status": trace_status,
+            }
+        )
+
+    analysis.status = "DONE"
+    analysis.provider = result.provider
+    analysis.model = result.model or analysis.model
+    analysis.cost_ms = result.cost_ms
+    analysis.token_in = result.token_in
+    analysis.token_out = result.token_out
+    analysis.trace_ok = trace_counts["OK"]
+    analysis.trace_partial = trace_counts["PARTIAL"]
+    analysis.trace_unverified = trace_counts["UNVERIFIED"]
+    analysis.facts = facts
+    db.commit()
+    db.refresh(analysis)
+    return _build_result(db, meeting, analysis)
+
+
+# ---------------------------------------------------------------- 读取
+def _item_dict(item: MinutesItem) -> dict:
+    return {
+        "id": item.id,
+        "item_type": item.item_type,
+        "title": item.title,
+        "content": item.content,
+        "owner_name": item.owner_name,
+        "owner_status": item.owner_status,
+        "due_date": item.due_date,
+        "due_date_status": item.due_date_status,
+        "quote": item.quote,
+        "quote_seg_key": item.quote_seg_key,
+        "quote_char_start": item.quote_char_start,
+        "quote_char_end": item.quote_char_end,
+        "trace_status": item.trace_status,
+        "confidence": item.confidence,
+        "origin": item.origin,
+        "edited": item.edited,
+        "sort_no": item.sort_no,
+    }
+
+
+def _build_result(db: Session, meeting: Meeting, analysis: MeetingAnalysis) -> dict:
+    minutes = db.scalar(select(Minutes).where(Minutes.analysis_id == analysis.id))
+    items = []
+    if minutes:
+        items = list(
+            db.scalars(
+                select(MinutesItem).where(MinutesItem.minutes_id == minutes.id).order_by(MinutesItem.sort_no)
+            )
+        )
+    grouped = {
+        "conclusions": [_item_dict(i) for i in items if i.item_type == "CONCLUSION"],
+        "questions": [_item_dict(i) for i in items if i.item_type == "QUESTION"],
+        "actions": [_item_dict(i) for i in items if i.item_type == "ACTION"],
+    }
+    return {
+        "meeting": {
+            "id": meeting.id,
+            "title": meeting.title,
+            "meeting_date": meeting.meeting_date,
+            "participants": meeting.participants or [],
+        },
+        "analysis": {
+            "id": analysis.id,
+            "status": analysis.status,
+            "provider": analysis.provider,
+            "model": analysis.model,
+            "prompt_version": analysis.prompt_version,
+            "cost_ms": analysis.cost_ms,
+            "trace_ok": analysis.trace_ok,
+            "trace_partial": analysis.trace_partial,
+            "trace_unverified": analysis.trace_unverified,
+            "created_at": analysis.created_at.isoformat() if analysis.created_at else None,
+            "is_mock": analysis.provider == "mock",
+        },
+        "minutes": {
+            "id": minutes.id if minutes else None,
+            "summary": minutes.summary if minutes else "",
+            "revision_no": minutes.revision_no if minutes else 0,
+            "model": minutes.model if minutes else "",
+        },
+        "items": grouped,
+        "items_flat": [_item_dict(i) for i in items],
+    }
+
+
+def get_detail(db: Session, meeting_id: int) -> dict:
+    meeting = db.get(Meeting, meeting_id)
+    if not meeting or meeting.deleted:
+        raise NotFound("会议")
+    doc = db.scalar(select(MeetingDocument).where(MeetingDocument.meeting_id == meeting_id))
+    segments = list(
+        db.scalars(
+            select(MeetingSegment).where(MeetingSegment.meeting_id == meeting_id).order_by(MeetingSegment.seg_no)
+        )
+    )
+    analysis = db.scalar(
+        select(MeetingAnalysis)
+        .where(MeetingAnalysis.meeting_id == meeting_id, MeetingAnalysis.status == "DONE")
+        .order_by(MeetingAnalysis.id.desc())
+    )
+    base = {
+        "meeting": {
+            "id": meeting.id,
+            "title": meeting.title,
+            "meeting_date": meeting.meeting_date,
+            "participants": meeting.participants or [],
+            "created_at": meeting.created_at.isoformat() if meeting.created_at else None,
+        },
+        "content": doc.content if doc else "",
+        "char_count": doc.char_count if doc else 0,
+        "segments": [
+            {
+                "seg_key": s.seg_key,
+                "seg_no": s.seg_no,
+                "speaker": s.speaker,
+                "text": s.text,
+                "char_start": s.char_start,
+                "char_end": s.char_end,
+            }
+            for s in segments
+        ],
+    }
+    if analysis:
+        base.update(_build_result(db, meeting, analysis))
+    else:
+        base.update(
+            {
+                "analysis": {"id": None, "status": "NONE", "is_mock": not settings.llm_ready},
+                "minutes": {"id": None, "summary": "", "revision_no": 0, "model": ""},
+                "items": {"conclusions": [], "questions": [], "actions": []},
+                "items_flat": [],
+            }
+        )
+    return base
+
+
+def list_meetings(db: Session, q: str = "", limit: int = 20, offset: int = 0) -> dict:
+    stmt = select(Meeting).where(Meeting.deleted.is_(False))
+    if q.strip():
+        stmt = stmt.where(Meeting.title.contains(q.strip()))
+    total = db.scalar(select(func.count()).select_from(stmt.subquery())) or 0
+    rows = list(db.scalars(stmt.order_by(Meeting.id.desc()).limit(limit).offset(offset)))
+
+    result = []
+    for m in rows:
+        analysis = db.scalar(
+            select(MeetingAnalysis)
+            .where(MeetingAnalysis.meeting_id == m.id)
+            .order_by(MeetingAnalysis.id.desc())
+        )
+        counts = {"CONCLUSION": 0, "QUESTION": 0, "ACTION": 0}
+        if analysis and analysis.status == "DONE":
+            for item_type, n in db.execute(
+                select(MinutesItem.item_type, func.count())
+                .where(MinutesItem.meeting_id == m.id)
+                .group_by(MinutesItem.item_type)
+            ):
+                counts[item_type] = n
+        preview = ""
+        doc = db.scalar(select(MeetingDocument).where(MeetingDocument.meeting_id == m.id))
+        if doc:
+            preview = doc.content[:80].replace("\n", " ")
+        result.append(
+            {
+                "id": m.id,
+                "title": m.title,
+                "meeting_date": m.meeting_date,
+                "participants": m.participants or [],
+                "preview": preview,
+                "status": analysis.status if analysis else "NONE",
+                "is_mock": (analysis.provider == "mock") if analysis else not settings.llm_ready,
+                "counts": counts,
+                "updated_at": m.updated_at.isoformat() if m.updated_at else None,
+            }
+        )
+    return {"total": total, "limit": limit, "offset": offset, "items": result}
+
+
+def get_item_source(db: Session, item_id: int) -> dict:
+    item = db.get(MinutesItem, item_id)
+    if not item:
+        raise NotFound("条目")
+    doc = db.scalar(select(MeetingDocument).where(MeetingDocument.meeting_id == item.meeting_id))
+    segments = list(
+        db.scalars(
+            select(MeetingSegment)
+            .where(MeetingSegment.meeting_id == item.meeting_id)
+            .order_by(MeetingSegment.seg_no)
+        )
+    )
+    texts = [s.text for s in segments]
+    idx = next((i for i, s in enumerate(segments) if s.seg_key == item.quote_seg_key), -1)
+    ctx_before = texts[max(0, idx - 2): idx] if idx >= 0 else []
+    ctx_after = texts[idx + 1: idx + 3] if idx >= 0 else []
+    return {
+        "item_id": item.id,
+        "item_type": item.item_type,
+        "quote": item.quote,
+        "quote_seg_key": item.quote_seg_key,
+        "quote_char_start": item.quote_char_start,
+        "quote_char_end": item.quote_char_end,
+        "trace_status": item.trace_status,
+        "segment_text": segments[idx].text if idx >= 0 else "",
+        "speaker": segments[idx].speaker if idx >= 0 else "",
+        "context_before": ctx_before,
+        "context_after": ctx_after,
+        "found_in_transcript": bool(
+            doc and item.quote and item.quote in doc.content
+        ),
+    }
+
+
+def add_audit(db: Session, biz_type: str, biz_id: int, action: str, detail: dict) -> None:
+    db.add(AuditLog(biz_type=biz_type, biz_id=biz_id, action=action, detail=detail))
+    db.commit()
