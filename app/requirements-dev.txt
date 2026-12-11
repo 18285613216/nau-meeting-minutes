@@ -1,0 +1,4 @@
+-r requirements.txt
+
+# 测试用（运行程序不需要）
+pytest>=8

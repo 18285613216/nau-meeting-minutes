@@ -4,6 +4,9 @@
 
 # 运行产物
 data/
+logs/
+dist/
+*.zip
 *.db
 *.db-shm
 *.db-wal

@@ -6,16 +6,92 @@
 - **T1（必做）**：文字逐字稿 → 四类整理结果 → 人工核对修改 → 保存/导出
 - **T2（进阶）**：多材料问答 + 语音输入（录音直接转文字再整理）
 
-> 当前进度：**T1 主流程已跑通**（建会 → 整理 → 核对修改 → 保存/导出），并已接 **DeepSeek 真实模型**
-> （`app/.env` 配好，`/api/v1/health` 显示 `llm_mode: live`、`deepseek-chat`；没 Key 自动退回规则模式，演示照样能跑）。
-> T2（多材料问答 + 语音）接口已打通，待做：官方 10 用例、错误场景演示、跨会议对比。
+> 当前进度（v1.0.0）：**T1 全流程 + T2 语音/多会议已跑通**，接 **DeepSeek 真实模型**（没 Key 自动退回规则模式，照样能演示）。
+> **T1 验收：10 个自建用例 10/10 通过**（`scripts/run_t1_acceptance.py` 可复跑，记分板见 `evidence/t1_scoreboard.md`）。
 > 完整排期与验收矩阵见 [docs/00](docs/00_作战总览与两周排期.md)、[docs/01](docs/01_需求与验收矩阵.md)。
 
 ---
 
-## 一、快速开始（Windows，3 条命令）
+## 0. 交付说明（先看这 6 条）
+
+### ① 电脑需要什么环境
+
+| 项目 | 要求 | 说明 |
+|---|---|---|
+| 系统 | Windows 10 / 11 | 本机实测 Windows 11 |
+| Python | **3.12**（3.11 也行） | `winget install -e --id Python.Python.3.12` |
+| 网络 | 首次装依赖、调用模型需要 | 语音识别模型首次下载约 464MB |
+| 可选 | ffmpeg（只影响音频格式兼容） | `winget install Gyan.FFmpeg` |
+
+不需要装数据库、不需要 Node、不需要 Docker——数据就在 `data/camp.db`（SQLite）。
+跑自动化测试另需 `pip install -r app/requirements-dev.txt`（只多一个 pytest）。
+
+### ② 怎么一键启动
+
+**双击根目录的 `start.bat`** 即可。它会自动：找 Python → 建虚拟环境 → 装依赖 → 问你要不要填 API Key → 起服务 → 打开浏览器。
+第一次约 1–3 分钟，之后再启动约 5 秒。停止就按 `Ctrl+C`。
+
+手动方式（不想用 bat）：
+
+```bat
+cd D:\NAU-AI-Camp\app
+py -3.12 -m venv .venv
+.venv\Scripts\python.exe -m pip install -r requirements.txt
+.venv\Scripts\python.exe run.py
+```
+
+### ③ 在哪里填自己的 API Key
+
+填在 **`app\.env`** 这一个文件里（模板是 `app\.env.example`）：
+
+```ini
+LLM_BASE_URL=https://api.deepseek.com/v1
+LLM_MODEL=deepseek-chat
+LLM_API_KEY=sk-你的Key
+```
+
+三种填法任选：
+1. 第一次双击 `start.bat` 时按提示粘贴；
+2. 双击 `scripts\set_key.bat`，按提示粘贴（会自动写好 base/model，不会把 Key 打印出来）；
+3. 手动复制 `app\.env.example` 为 `app\.env` 再改。
+
+**不填也能跑**：`/api/v1/health` 会显示 `llm_mode: mock`，用的是规则模式，演示流程完整。
+换别家模型（通义、Kimi、GLM 等）：改 `LLM_BASE_URL` + `LLM_MODEL` 即可，只要兼容 OpenAI 协议。
+
+### ④ 脱敏测试样例
+
+- `samples/` 下 8 份逐字稿全是**虚构材料**，没有真实姓名/电话（说明见 [samples/README.md](samples/README.md)）；
+- `samples/expected_output.md` 是 `meeting_01.txt` 用真实模型跑出的**样例输出**，可直接对照；
+- 10 个验收用例与记分板：[docs/08_T1验收10用例.md](docs/08_T1验收10用例.md)、[evidence/t1_scoreboard.md](evidence/t1_scoreboard.md)。
+
+### ⑤ 安全提醒（重要）
+
+- **不要提交 `app\.env`**、任何 `*Key*.txt`、`data\*.db`、真实会议记录。它们都已在 `.gitignore` 里；本仓库历史里也没有任何 Key（可用 `git grep -I "sk-" $(git rev-list --all)` 自查）。
+- 打包脚本 `scripts/package_release.py` 会自动排除 `.venv/`、`data/`、`logs/`、`.env`、`*Key*.txt`、`*.db` 和 `.git/`，并在生成后自检有没有漏进去的 `sk-` 字符串。
+- 真实会议记录属于敏感数据：进仓库/发人之前，先把人名、电话、公司、金额替换成虚构值（`samples/` 就是这么处理的）。
+
+### ⑥ 提交到 GitHub / Gitee
+
+```bat
+git remote add origin https://github.com/你的用户名/nau-meeting-minutes.git
+git push -u origin main
+git push --tags
+```
+
+Gitee 同理，把地址换成 `https://gitee.com/你的用户名/...`。不想用仓库就打包：
+
+```bat
+app\.venv\Scripts\python.exe scripts\package_release.py
+:: 产出 dist\NAU-AI-Camp-v1.0.0.zip（含完整源码、文档、样例、截图，不含 Key 和数据）
+```
+
+---
+
+## 一、快速开始（不想看长文就这一节）
 
 前提：**Python 3.12**（命令行执行 `py -0p` 应能看到 `-V:3.12`；没有就 `winget install -e --id Python.Python.3.12`）。
+
+**最省事：双击根目录 `start.bat`。** 下面是等价的手动命令。
 
 ```bat
 cd D:\NAU-AI-Camp\app
@@ -33,10 +109,11 @@ py -3.12 -m venv .venv
 ```bat
 curl http://127.0.0.1:8000/api/v1/time
 curl http://127.0.0.1:8000/api/v1/health
+.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
 .venv\Scripts\python.exe -m pytest tests -q
 ```
 
-期望：`time` 返回 `{"code":0,...,"trace_id":"..."}`；`health` 里 `llm_mode` 为 `mock` 或 `live`；测试 **4 passed**。
+期望：`time` 返回 `{"code":0,...,"trace_id":"..."}`；`health` 里 `llm_mode` 为 `mock` 或 `live`；跑测试前先 `pip install -r requirements-dev.txt`，然后 `.venv\Scripts\python.exe -m pytest tests -q` 应为 **60 passed**。
 
 ### 可选：语音识别（T2，不需要任何厂商 Key）
 
