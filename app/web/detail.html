@@ -15,6 +15,7 @@
     <div class="spacer"></div>
     <a class="btn ghost" href="/">← 返回列表</a>
     <button class="btn ghost" id="btnExport">导出</button>
+    <button class="btn ghost" id="btnInfo">会议信息</button>
     <button class="btn ghost" id="btnReanalyze">重新整理</button>
     <button class="btn" id="btnSave">保存</button>
   </div>
@@ -85,7 +86,7 @@
       <div class="card" style="margin-top:14px;padding:14px 16px">
         <div class="row"><b class="small">完整逐字稿</b><div class="spacer"></div>
           <button class="btn ghost small" id="btnFull">展开</button></div>
-        <div id="fullText" class="hidden source-txt tiny" style="max-height:340px;overflow:auto"></div>
+        <div id="fullText" class="hidden source-txt tiny" style="max-height:340px;overflow:auto;white-space:pre-wrap"></div>
       </div>
     </aside>
   </div>
@@ -485,6 +486,36 @@ function toast(msg) {
 }
 
 $("#btnExport").addEventListener("click", exportMinutes);
+
+// ---- 会议信息：改名 / 改时间 / 改参会人。不动逐字稿，也不触发重新整理
+$("#btnInfo").addEventListener("click", () => {
+  const m = DATA?.meeting || {};
+  openModal({
+    title: "会议信息",
+    okText: "保存",
+    body: `
+      <div class="modal-row"><label>会议名称<input data-f="title" value="${esc(m.title || "")}" maxlength="120" /></label></div>
+      <div class="modal-row"><label>会议时间<input data-f="meeting_date" value="${esc(m.meeting_date || "")}" maxlength="60" placeholder="例：2026-12-11 14:00" /></label></div>
+      <div class="modal-row"><label>参会人<input data-f="participants" value="${esc((m.participants || []).join("、"))}" placeholder="用顿号或逗号分隔" /></label></div>`,
+    onOk: async () => {
+      const val = (f) => ($(`#modalBody [data-f="${f}"]`)?.value || "").trim();
+      const title = val("title");
+      if (!title) { toast("会议名称不能为空"); return; }
+      const participants = val("participants").split(/[、,，;；\s]+/).filter(Boolean);
+      try {
+        await api(`/api/v1/meetings/${id}`, {
+          method: "PATCH",
+          body: JSON.stringify({ title, meeting_date: val("meeting_date"), participants }),
+        });
+        closeModal();
+        await reload();
+        toast("会议信息已更新");
+      } catch (e) {
+        toast("保存失败：" + e.message);
+      }
+    },
+  });
+});
 
 // ---- 摘要：双击进入编辑。界面上不放「编辑」按钮，避免和「重新整理」抢入口
 function openSummaryEdit() {

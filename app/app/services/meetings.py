@@ -44,6 +44,7 @@ def create_meeting(
     title: str = "",
     meeting_date: str = "",
     project_id: int | None = None,
+    participants: list[str] | None = None,
 ) -> Meeting:
     content = (content or "").strip()
     # 只有空白/标点（比如"。。。"、"---"）同样算没内容，避免把垃圾输入送进模型
@@ -60,10 +61,11 @@ def create_meeting(
         if not db.get(Project, project_id):
             raise NotFound("项目")
 
+    given = [str(p).strip() for p in (participants or []) if str(p).strip()]
     meeting = Meeting(
         title=(title or "").strip() or f"会议 {_now().strftime('%m-%d %H:%M')}",
         meeting_date=(meeting_date or "").strip(),
-        participants=speakers(content),
+        participants=given or clean_speakers(speakers(content)),
     )
     db.add(meeting)
     db.flush()
@@ -95,6 +97,176 @@ def create_meeting(
     db.commit()
     db.refresh(meeting)
     return meeting
+
+
+# ---------------------------------------------------------------- 会议信息（改名 / 改时间 / 改参会人）
+def update_meeting(
+    db: Session,
+    meeting_id: int,
+    title: str | None = None,
+    meeting_date: str | None = None,
+    participants: list[str] | None = None,
+) -> dict:
+    """只改会议本身的信息，不碰逐字稿、分析结果和纪要内容。
+
+    每一处都单独校验：改名称不该导致时间被清空，所以三个字段传 None 表示"这次不动它"。
+    """
+    meeting = db.get(Meeting, meeting_id)
+    if not meeting or meeting.deleted:
+        raise NotFound("会议")
+
+    if title is not None:
+        t = title.strip()
+        if not t:
+            raise ApiError("EMPTY_TITLE", "会议名称不能为空", 400)
+        if len(t) > 120:
+            raise ApiError("TITLE_TOO_LONG", "会议名称太长（最多 120 字）", 400)
+        meeting.title = t
+
+    if meeting_date is not None:
+        d = meeting_date.strip()
+        if len(d) > 60:
+            raise ApiError("DATE_TOO_LONG", "会议时间太长（最多 60 字）", 400)
+        meeting.meeting_date = d
+
+    if participants is not None:
+        clean: list[str] = []
+        for p in participants:
+            p = str(p).strip()
+            if p and p not in clean:
+                clean.append(p[:20])
+        if len(clean) > 30:
+            raise ApiError("TOO_MANY_PARTICIPANTS", "参会人太多（最多 30 人）", 400)
+        meeting.participants = clean
+
+    meeting.updated_at = _now()
+    db.add(
+        AuditLog(
+            biz_type="meeting",
+            biz_id=meeting.id,
+            action="UPDATE_MEETING",
+            detail={"title": meeting.title, "meeting_date": meeting.meeting_date, "participants": meeting.participants},
+        )
+    )
+    db.commit()
+    db.refresh(meeting)
+    return {
+        "id": meeting.id,
+        "title": meeting.title,
+        "meeting_date": meeting.meeting_date,
+        "participants": meeting.participants or [],
+    }
+
+
+def delete_meeting(db: Session, meeting_id: int) -> dict:
+    """软删除：列表和详情都不再出现，但数据留在库里，误删还能救（真删由运维做）。"""
+    meeting = db.get(Meeting, meeting_id)
+    if not meeting or meeting.deleted:
+        raise NotFound("会议")
+    meeting.deleted = True
+    meeting.updated_at = _now()
+    db.add(AuditLog(biz_type="meeting", biz_id=meeting.id, action="DELETE_MEETING", detail={"title": meeting.title}))
+    db.commit()
+    return {"id": meeting.id, "deleted": True}
+
+
+_NON_NAME = re.compile(r"(会议|时间|形式|地点|主题|议题|人员|记录|主持|参会|日期|议程)$")
+
+
+def clean_speakers(names: list[str]) -> list[str]:
+    """把"会议时间""第一场会议"这类表头从参会人里剔掉。
+
+    逐字稿开头常带"会议时间：2026年12月1日"这种行，切句器按"某某："认说话人，
+    会把表头也认成人名。这里按词尾判断，宁可少认几个人，也不把表头塞进参会人。
+    """
+    out: list[str] = []
+    for raw in names:
+        name = str(raw).strip()
+        if not name or name in out:
+            continue
+        if _NON_NAME.search(name) or len(name) > 10:
+            continue
+        out.append(name)
+    return out
+
+
+def prefill_meeting(content: str) -> dict:
+    """从粘贴的逐字稿里猜会议名称、时间、参会人。
+
+    这里只做"猜"，不保证对：前端填进去之后用户还能改，所以规则宁可保守——
+    第一行不像标题就不猜名称，时间找不到就留空，绝不编一个日期。
+    """
+    content = (content or "").strip()
+    if not content:
+        return {"title": "", "meeting_date": "", "participants": []}
+
+    lines = [ln.strip() for ln in content.splitlines() if ln.strip()]
+    title = ""
+    if lines:
+        first = lines[0]
+        is_dialogue = bool(re.match(r"^[^：:\s]{1,10}[：:]", first))
+        is_sentence = bool(re.search(r"[。！？!?]$", first))
+        if len(first) <= 40 and not is_dialogue and not is_sentence:
+            title = first
+
+    return {
+        "title": title,
+        "meeting_date": _guess_meeting_date(content),
+        "participants": clean_speakers(speakers(content))[:30],
+    }
+
+
+_CN_NUM = {"一": 1, "二": 2, "两": 2, "三": 3, "四": 4, "五": 5, "六": 6, "七": 7, "八": 8, "九": 9, "十": 10}
+
+
+def _to_int(raw: str) -> int | None:
+    """把"14"或"两点""十一点"换成整数；认不出来返回 None，宁可不填也不瞎猜。"""
+    raw = (raw or "").strip()
+    if raw.isdigit():
+        return int(raw)
+    if not raw or any(ch not in _CN_NUM for ch in raw):
+        return None
+    if raw == "十":
+        return 10
+    if raw.startswith("十"):
+        return 10 + _CN_NUM[raw[1]] if len(raw) == 2 else 10
+    if raw.endswith("十"):
+        return _CN_NUM[raw[0]] * 10
+    if "十" in raw and len(raw) == 3:
+        return _CN_NUM[raw[0]] * 10 + _CN_NUM[raw[2]]
+    return _CN_NUM.get(raw)
+
+
+def _guess_meeting_date(text: str) -> str:
+    """认几种常见写法：2026年12月11日 / 12月11号 / 2026-12-11，时间认 14:00 和 下午两点。"""
+    year = datetime.now().year
+    date_part = ""
+    m = re.search(r"(20\d{2})\s*[年./-]\s*(\d{1,2})\s*[月./-]\s*(\d{1,2})", text)
+    if m:
+        year, month, day = int(m.group(1)), int(m.group(2)), int(m.group(3))
+    else:
+        m = re.search(r"(\d{1,2})\s*月\s*(\d{1,2})\s*[日号]", text)
+        if not m:
+            return ""
+        month, day = int(m.group(1)), int(m.group(2))
+    if not (1 <= month <= 12 and 1 <= day <= 31):
+        return ""
+    date_part = f"{year:04d}-{month:02d}-{day:02d}"
+
+    t = re.search(r"(上午|下午|晚上|中午)?\s*(\d{1,2}|[一二三四五六七八九十两]{1,3})\s*点\s*(?:(\d{1,2})\s*分)?", text)
+    if t:
+        hour = _to_int(t.group(2))
+        minute = int(t.group(3) or 0)
+        if t.group(1) in ("下午", "晚上") and hour < 12:
+            hour += 12
+        if hour is not None and 0 <= hour <= 23 and 0 <= minute <= 59:
+            return f"{date_part} {hour:02d}:{minute:02d}"
+    t = re.search(r"(\d{1,2})[:：](\d{2})", text)
+    if t:
+        hour, minute = int(t.group(1)), int(t.group(2))
+        if hour <= 23 and minute <= 59:
+            return f"{date_part} {hour:02d}:{minute:02d}"
+    return date_part
 
 
 # ---------------------------------------------------------------- 分析

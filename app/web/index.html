@@ -12,6 +12,7 @@
     <div class="logo">会议<span>纪要</span>助手</div>
     <span class="badge gray small" id="modeBadge">连接中…</span>
     <div class="spacer"></div>
+    <button class="btn danger" id="btnDel">删除会议</button>
     <button class="btn primary" id="btnNew">＋ 新建会议</button>
   </div>
 </header>
@@ -22,6 +23,12 @@
     <span class="muted small" id="total"></span>
     <div class="spacer"></div>
     <span class="muted tiny" id="hint">点一条会议 → 查看整理结果与原文出处</span>
+  </div>
+  <div class="selbar hidden" id="selBar">
+    <span id="selCount">已选 0 场</span>
+    <button class="btn ghost small" id="btnSelAll">全选</button>
+    <button class="btn danger small" id="btnSelDel">删除选中</button>
+    <button class="btn ghost small" id="btnSelCancel">取消</button>
   </div>
   <div class="mt-list" id="list"></div>
   <div class="empty hidden" id="empty">还没有会议。点右上角“新建会议”，把一段逐字稿粘进去试试。</div>
@@ -35,8 +42,10 @@
       <label>会议名称（可留空，自动按时间生成）</label>
       <input id="fTitle" placeholder="例：AI 分享会筹备会议" />
       <label>会议时间（原文怎么写都行）</label>
-      <input id="fDate" placeholder="例：12月1日 15:00" />
-      <label>会议逐字稿 <span class="red">*</span>（粘贴文字即可，说话人写成“陈晨：xxx”会自动识别）</label>
+      <input id="fDate" placeholder="例：2026-12-01 15:00" />
+      <label>会议参会人（用顿号或逗号分隔；留空则按逐字稿自动识别）</label>
+      <input id="fParticipants" placeholder="例：陈晨、王悦、李航" />
+      <label>会议逐字稿 <span class="red">*</span>（粘贴文字即可；名称、时间、参会人会在粘贴后自动填）</label>
       <textarea id="fContent" placeholder="陈晨：人都到齐了，开始吧。&#10;王悦：先说时间吧，我这边 12 月 11 号下午有空。"></textarea>
       <div class="err" id="fErr"></div>
       <div class="row" style="justify-content:flex-end;margin-top:10px">
@@ -72,6 +81,22 @@ async function loadHealth() {
   }
 }
 
+let selMode = false;
+const picked = new Set();
+
+function updateSelCount() {
+  $("#selCount").textContent = `已选 ${picked.size} 场`;
+}
+
+function setSelMode(on) {
+  selMode = on;
+  if (!on) picked.clear();
+  $("#selBar").classList.toggle("hidden", !on);
+  $("#btnDel").textContent = on ? "退出删除" : "删除会议";
+  $("#hint").textContent = on ? "勾选要删除的会议，再点「删除选中」" : "点一条会议 → 查看整理结果与原文出处";
+  loadList();
+}
+
 function renderList(items, total) {
   $("#total").textContent = `共 ${total} 场会议`;
   $("#empty").classList.toggle("hidden", total > 0);
@@ -79,8 +104,10 @@ function renderList(items, total) {
     const c = m.counts || {};
     const st = m.status === "DONE" ? "已整理" : m.status === "FAILED" ? "整理失败" : "未整理";
     const stCls = m.status === "DONE" ? "ok" : m.status === "FAILED" ? "danger" : "gray";
+    const on = picked.has(m.id);
     return `
-      <div class="card mt-item" data-id="${m.id}">
+      <div class="card mt-item${on ? " picked" : ""}" data-id="${m.id}">
+        ${selMode ? `<input type="checkbox" class="pick" data-id="${m.id}" ${on ? "checked" : ""} aria-label="选择这场会议" />` : ""}
         <div style="flex:1;min-width:0">
           <div class="t">${esc(m.title)}</div>
           <div class="p">${esc(m.meeting_date || "未填时间")} · ${esc((m.participants || []).join("、") || "未识别说话人")} · ${m.is_mock ? "规则模式" : "真实模型"}</div>
@@ -91,15 +118,26 @@ function renderList(items, total) {
           </div>
         </div>
         <span class="badge ${stCls}">${st}</span>
-        <a class="btn" href="/detail.html?id=${m.id}">查看 →</a>
+        ${selMode ? "" : `<a class="btn" href="/detail.html?id=${m.id}">查看 →</a>`}
       </div>`;
   }).join("");
   document.querySelectorAll(".mt-item").forEach((el) => {
     el.addEventListener("click", (e) => {
+      if (selMode) {
+        e.preventDefault();
+        const cid = Number(el.dataset.id);
+        if (picked.has(cid)) picked.delete(cid); else picked.add(cid);
+        el.classList.toggle("picked", picked.has(cid));
+        const cb = el.querySelector(".pick");
+        if (cb) cb.checked = picked.has(cid);
+        updateSelCount();
+        return;
+      }
       if (e.target.tagName === "A") return;
       location.href = `/detail.html?id=${el.dataset.id}`;
     });
   });
+  updateSelCount();
 }
 
 let timer = null;
@@ -114,8 +152,72 @@ async function loadList() {
 }
 
 $("#q").addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(loadList, 250); });
-$("#btnNew").addEventListener("click", () => { $("#mask").classList.remove("hidden"); $("#fTitle").focus(); });
+$("#btnDel").addEventListener("click", () => setSelMode(!selMode));
+$("#btnSelCancel").addEventListener("click", () => setSelMode(false));
+$("#btnSelAll").addEventListener("click", () => {
+  document.querySelectorAll(".mt-item").forEach((el) => picked.add(Number(el.dataset.id)));
+  loadList();
+});
+$("#btnSelDel").addEventListener("click", async () => {
+  if (!picked.size) { toast("先勾选要删除的会议"); return; }
+  if (!confirm(`确定删除选中的 ${picked.size} 场会议吗？\n删除后列表和详情都不再显示，数据仍留在本地。`)) return;
+  const btn = $("#btnSelDel");
+  btn.disabled = true; btn.textContent = "删除中…";
+  let failed = 0;
+  for (const cid of [...picked]) {
+    try { await api(`/api/v1/meetings/${cid}`, { method: "DELETE" }); }
+    catch (e) { failed += 1; }
+  }
+  btn.disabled = false; btn.textContent = "删除选中";
+  picked.clear();
+  await loadList();
+  toast(failed ? `删除完成，${failed} 场没删成功，可重试` : "已删除");
+});
+
+function toast(msg) {
+  let el = $("#toast");
+  if (!el) {
+    el = document.createElement("div");
+    el.id = "toast";
+    document.body.appendChild(el);
+  }
+  el.textContent = msg;
+  el.className = "toast show";
+  clearTimeout(el._t);
+  el._t = setTimeout(() => (el.className = "toast"), 4000);
+}
+$("#btnNew").addEventListener("click", () => {
+  $("#mask").classList.remove("hidden");
+  ["#fTitle", "#fDate", "#fParticipants"].forEach((sel) => { $(sel).value = ""; delete $(sel).dataset.auto; });
+  $("#fContent").focus();
+});
 $("#btnCancel").addEventListener("click", () => $("#mask").classList.add("hidden"));
+
+function fillIfAuto(sel, val) {
+  if (!val) return;
+  const el = $(sel);
+  if (!el.value.trim() || el.dataset.auto === "1") {
+    el.value = val;
+    el.dataset.auto = "1";
+  }
+}
+let autoTimer = null;
+async function autoFill() {
+  const content = $("#fContent").value.trim();
+  if (content.length < 20) return;
+  try {
+    const d = await api("/api/v1/meetings/prefill", { method: "POST", body: JSON.stringify({ content }) });
+    fillIfAuto("#fTitle", d.title);
+    fillIfAuto("#fDate", d.meeting_date);
+    fillIfAuto("#fParticipants", (d.participants || []).join("、"));
+  } catch (e) {
+    // 猜不出来不影响新建，用户自己填即可
+  }
+}
+$("#fContent").addEventListener("input", () => { clearTimeout(autoTimer); autoTimer = setTimeout(autoFill, 500); });
+["#fTitle", "#fDate", "#fParticipants"].forEach((sel) => {
+  $(sel).addEventListener("input", (e) => { e.target.dataset.auto = "0"; });
+});
 $("#mask").addEventListener("click", (e) => { if (e.target.id === "mask") $("#mask").classList.add("hidden"); });
 
 $("#btnCreate").addEventListener("click", async () => {
@@ -127,7 +229,12 @@ $("#btnCreate").addEventListener("click", async () => {
   try {
     const m = await api("/api/v1/meetings", {
       method: "POST",
-      body: JSON.stringify({ title: $("#fTitle").value.trim(), meeting_date: $("#fDate").value.trim(), content }),
+      body: JSON.stringify({
+        title: $("#fTitle").value.trim(),
+        meeting_date: $("#fDate").value.trim(),
+        participants: $("#fParticipants").value.split(/[、,，;；\s]+/).filter(Boolean),
+        content,
+      }),
     });
     await api(`/api/v1/meetings/${m.id}/analyze`, { method: "POST" });
     location.href = `/detail.html?id=${m.id}`;

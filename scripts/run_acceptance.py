@@ -410,6 +410,52 @@ def run_main_cases(base: str) -> None:
     )
 
 
+    # C14 改会议信息（v0.8.0）：名称/时间/参会人改了立刻生效，且留审计
+    status, env = http(
+        "PATCH",
+        base + f"/api/v1/meetings/{mid}",
+        {"title": "C14 改过名的会议", "meeting_date": "2026-12-11 10:00", "participants": ["陈晨", "王悦"]},
+    )
+    d_info = detail(base, mid)["meeting"]
+    conn = sqlite3.connect(str(DATA / "acceptance_main.db"))
+    upd_audit = conn.execute(
+        "SELECT COUNT(*) FROM audit_log WHERE biz_type='meeting' AND action='UPDATE_MEETING' AND biz_id=?",
+        (mid,),
+    ).fetchone()[0]
+    conn.close()
+    record(
+        "C14",
+        "会议信息·改名/改时间/改参会人",
+        "改完详情里立即生效，且留一条 UPDATE_MEETING 审计",
+        status == 200
+        and d_info.get("title") == "C14 改过名的会议"
+        and d_info.get("meeting_date") == "2026-12-11 10:00"
+        and d_info.get("participants") == ["陈晨", "王悦"]
+        and upd_audit >= 1,
+        f"{status} title={d_info.get('title')} date={d_info.get('meeting_date')} 参会人={d_info.get('participants')} 审计={upd_audit}",
+    )
+
+    # C15 删除会议（v0.8.0）：删掉后详情 404、列表里没有，且留审计
+    mid_del = create(base, "C15 待删除会议", "陈晨：随便说两句。\n王悦：好。")
+    status_del, _ = http("DELETE", base + f"/api/v1/meetings/{mid_del}")
+    status_get, _ = http("GET", base + f"/api/v1/meetings/{mid_del}")
+    status_list, env_list = http("GET", base + "/api/v1/meetings?limit=100")
+    ids = [m["id"] for m in ((env_list.get("data") or {}).get("items") or [])]
+    conn = sqlite3.connect(str(DATA / "acceptance_main.db"))
+    d_audit = conn.execute(
+        "SELECT COUNT(*) FROM audit_log WHERE biz_type='meeting' AND action='DELETE_MEETING' AND biz_id=?",
+        (mid_del,),
+    ).fetchone()[0]
+    conn.close()
+    record(
+        "C15",
+        "删除会议·列表与详情都不再出现",
+        "DELETE 200、详情 404、列表里没有、留 DELETE_MEETING 审计",
+        status_del == 200 and status_get == 404 and mid_del not in ids and d_audit >= 1,
+        f"删除={status_del} 再查={status_get} 在列表={mid_del in ids} 审计={d_audit}",
+    )
+
+
 def run_fault_cases() -> None:
     # C11 Key 失效：友好提示 + 逐字稿不丢 + 可重试
     bad = Server("badkey", {"LLM_BASE_URL": "https://api.deepseek.com/v1", "LLM_API_KEY": "sk-invalid-000000000000000000000000", "LLM_MODEL": "deepseek-chat", "LLM_TIMEOUT": "20"})

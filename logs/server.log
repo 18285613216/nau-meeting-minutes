@@ -1,0 +1,19 @@
+INFO:     Started server process [23492]
+INFO:     Waiting for application startup.
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:8000 (Press CTRL+C to quit)
+[ASR] ASR ¾ÍÐ÷£¨small, int8, Ô¤ÈÈ 2.4s£©
+INFO:     127.0.0.1:65127 - "POST /api/v1/meetings/prefill HTTP/1.1" 200 OK
+INFO:     127.0.0.1:65129 - "GET /api/v1/meetings?limit=50 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:65130 - "GET /api/v1/meetings/5 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:60068 - "GET / HTTP/1.1" 304 Not Modified
+INFO:     127.0.0.1:60068 - "GET /app.css HTTP/1.1" 200 OK
+INFO:     127.0.0.1:60068 - "GET /api/v1/health HTTP/1.1" 200 OK
+INFO:     127.0.0.1:57593 - "GET /api/v1/meetings?q= HTTP/1.1" 200 OK
+INFO:     127.0.0.1:57593 - "GET /favicon.ico HTTP/1.1" 404 Not Found
+INFO:     127.0.0.1:57593 - "GET /api/v1/meetings?q= HTTP/1.1" 200 OK
+INFO:     127.0.0.1:57593 - "GET /api/v1/meetings?q= HTTP/1.1" 200 OK
+INFO:     127.0.0.1:57593 - "POST /api/v1/meetings/prefill HTTP/1.1" 200 OK
+INFO:     127.0.0.1:57593 - "GET /detail.html?id=5 HTTP/1.1" 304 Not Modified
+INFO:     127.0.0.1:57593 - "GET /app.css HTTP/1.1" 304 Not Modified
+INFO:     127.0.0.1:57593 - "GET /api/v1/meetings/5 HTTP/1.1" 200 OK

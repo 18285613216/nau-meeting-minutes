@@ -73,3 +73,13 @@ def test_manual_item_clears_source_key():
     html = DETAIL.read_text(encoding="utf-8")
     assert '$("#srcKey").textContent = "无原文";' in html
     assert '$("#srcKey").textContent = "未定位";' in html
+
+
+def test_v08_index_has_delete_and_autofill():
+    """v0.8.0：列表页有删除入口、勾选条、参会人字段，且逐字稿换行保留。"""
+    index = (Path(__file__).resolve().parents[1] / "web" / "index.html").read_text(encoding="utf-8")
+    detail = (Path(__file__).resolve().parents[1] / "web" / "detail.html").read_text(encoding="utf-8")
+    assert 'id="btnDel"' in index and "删除选中" in index and 'id="selBar"' in index
+    assert 'id="fParticipants"' in index and "/api/v1/meetings/prefill" in index
+    assert 'id="btnInfo"' in detail and "会议信息" in detail
+    assert "white-space:pre-wrap" in detail

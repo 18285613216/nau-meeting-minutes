@@ -18,7 +18,14 @@ class MeetingCreate(BaseModel):
     content: str = Field(..., description="会议逐字稿正文")
     title: str = Field("", description="会议名称，留空自动按时间生成")
     meeting_date: str = Field("", description="会议时间原文写法，如 12月1日 15:00")
+    participants: list[str] | None = Field(None, description="参会人，留空则按逐字稿自动识别")
     project_id: int | None = Field(None, description="归到哪个项目（T2 多会议）")
+
+
+class MeetingUpdate(BaseModel):
+    title: str | None = Field(None, description="会议名称，不传表示本次不改")
+    meeting_date: str | None = Field(None, description="会议时间")
+    participants: list[str] | None = Field(None, description="参会人列表")
 
 
 @router.post("/meetings", status_code=201, summary="新建会议（自动切句入库）")
@@ -29,6 +36,7 @@ def create_meeting(payload: MeetingCreate, db: Session = Depends(get_db)):
         title=payload.title,
         meeting_date=payload.meeting_date,
         project_id=payload.project_id,
+        participants=payload.participants,
     )
     return ok(
         {
@@ -41,6 +49,11 @@ def create_meeting(payload: MeetingCreate, db: Session = Depends(get_db)):
     )
 
 
+@router.post("/meetings/prefill", summary="粘贴逐字稿后猜会议名称/时间/参会人（只填表单，不建会议）")
+def prefill(payload: MeetingCreate, db: Session = Depends(get_db)):
+    return ok(svc.prefill_meeting(payload.content))
+
+
 @router.get("/meetings", summary="会议列表")
 def list_meetings(
     q: str = Query("", description="按名称搜索"),
@@ -49,6 +62,25 @@ def list_meetings(
     db: Session = Depends(get_db),
 ):
     return ok(svc.list_meetings(db, q=q, limit=limit, offset=offset))
+
+
+@router.patch("/meetings/{meeting_id}", summary="改会议信息（名称 / 时间 / 参会人）")
+def update_meeting(meeting_id: int, payload: MeetingUpdate, db: Session = Depends(get_db)):
+    return ok(
+        svc.update_meeting(
+            db,
+            meeting_id,
+            title=payload.title,
+            meeting_date=payload.meeting_date,
+            participants=payload.participants,
+        ),
+        message="会议信息已更新",
+    )
+
+
+@router.delete("/meetings/{meeting_id}", summary="删除会议（软删除，列表和详情不再出现）")
+def delete_meeting(meeting_id: int, db: Session = Depends(get_db)):
+    return ok(svc.delete_meeting(db, meeting_id), message="会议已删除")
 
 
 @router.get("/meetings/{meeting_id}", summary="会议详情（含逐字稿、分句、纪要、条目）")
