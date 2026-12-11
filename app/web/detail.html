@@ -75,15 +75,14 @@
 
     <aside class="side">
       <div class="card side-src">
-        <div class="row"><b>会议原文</b><div class="spacer"></div><span class="tiny muted" id="srcKey"></span></div>
-        <div id="srcHint" class="muted small" style="margin-top:6px">点左边任意一条，上半部分显示它对应的原文句子，下半部分是完整逐字稿。</div>
-        <div id="srcBody" class="hidden">
-          <div class="source-txt" id="srcText"></div>
-          <div class="ctx" id="srcCtx"></div>
-          <div class="tiny" id="srcStatus" style="margin-top:8px"></div>
+        <div class="row"><b>会议原文</b><div class="spacer"></div><span class="tiny muted" id="srcKey">点左边任意一条</span></div>
+        <div class="legend">
+          <span class="lg lg-c">已确定结论</span>
+          <span class="lg lg-q">待确认议题</span>
+          <span class="lg lg-a">行动项</span>
+          <span class="lg lg-g">未精确定位（推测位置）</span>
         </div>
-        <div class="tiny muted" style="margin:14px 0 0">完整逐字稿</div>
-        <div id="fullText" class="trans"></div>
+        <div id="srcText" class="trans" aria-label="会议原文"></div>
       </div>
     </aside>
   </div>
@@ -246,14 +245,41 @@ function render(d) {
   $("#actions").innerHTML = items.actions.map((it, i) => itemHtml(it, i + 1)).join("") || '<div class="empty">没有提取到行动项</div>';
   setDirty(Boolean(d.minutes?.dirty));
   bindItems();
-  $("#fullText").textContent = d.content || "";
+  renderTranscript(d);
+}
+
+function renderTranscript(d) {
+  const content = d.content || "";
+  const all = d.items_flat || [];
+  const cls = new Array(content.length).fill("");
+  const ids = new Array(content.length).fill(null);
+  all.forEach((it) => {
+    const s = it.quote_char_start, e = it.quote_char_end;
+    if (s == null || s < 0 || e == null || e <= s) return;
+    const base = it.item_type === "CONCLUSION" ? "c" : it.item_type === "QUESTION" ? "q" : "a";
+    const cl = `hl hl-${base}${it.trace_status === "UNVERIFIED" ? " hl-guess" : ""}`;
+    for (let i = Math.max(0, s); i < Math.min(content.length, e); i++) {
+      if (!cls[i]) { cls[i] = cl; ids[i] = [it.id]; }
+      else if (ids[i] && !ids[i].includes(it.id)) ids[i].push(it.id);
+    }
+  });
+  let html = "", i = 0;
+  while (i < content.length) {
+    let j = i + 1;
+    while (j < content.length && cls[j] === cls[i]) j++;
+    const text = esc(content.slice(i, j));
+    html += cls[i] ? `<mark class="${cls[i]}" data-ids="${(ids[i] || []).join(",")}">${text}</mark>` : text;
+    i = j;
+  }
+  $("#srcText").innerHTML = html || '<span class="muted">这场会议没有逐字稿</span>';
+  $("#srcKey").textContent = "点左边任意一条";
 }
 
 function bindItems() {
   document.querySelectorAll(".item:not(.editing)").forEach((el) => {
     el.addEventListener("click", (e) => {
       if (e.target.closest(".btn-edit")) return;
-      showSource(el);
+      focusTranscript(el);
     });
   });
   document.querySelectorAll(".btn-edit").forEach((b) => b.addEventListener("click", () => openEdit(b.dataset.id)));
@@ -374,54 +400,24 @@ async function reload() {
   render(await api(`/api/v1/meetings/${id}`));
 }
 
-async function showSource(el) {
+function focusTranscript(el) {
   document.querySelectorAll(".item").forEach((x) => x.classList.remove("active"));
   el.classList.add("active");
   const cur = findItem(el.dataset.id);
-  if (cur && cur.trace_status === "MANUAL") {
-    $("#srcKey").textContent = "无原文";
-    $("#srcKey").title = "人工添加的条目没有原文分句可定位";
-    $("#srcHint").classList.remove("hidden");
-    $("#srcBody").classList.add("hidden");
-    $("#srcHint").textContent = "这条是人工添加的，没有原文出处。想核对来源请用 AI 整理出的条目。";
-    return;
+  if (!cur) return;
+  const box = $("#srcText");
+  box.querySelectorAll("mark.flash").forEach((m) => m.classList.remove("flash"));
+  const target = box.querySelector(`mark[data-ids~="${cur.id}"]`);
+  if (cur.trace_status === "MANUAL") {
+    $("#srcKey").textContent = "人工添加，没有原文位置";
+  } else if (cur.trace_status === "UNVERIFIED") {
+    $("#srcKey").textContent = "未精确定位：下面标的是最可能的位置";
+  } else {
+    $("#srcKey").textContent = `第 ${seqOf(cur.id)} 条 · 已定位`;
   }
-  if (cur && !cur.quote) {
-    $("#srcKey").textContent = "未定位";
-    $("#srcKey").title = "模型没给出这句的引用，所以定位不到具体分句；请在右侧「会议原文」里对照完整逐字稿核对";
-    $("#srcHint").classList.remove("hidden");
-    $("#srcBody").classList.add("hidden");
-    $("#srcHint").textContent = "这条没有可定位的原文引用。可能模型没给出引用，或是人工添加后又改过内容——请以右侧「会议原文」里的逐字稿为准自行核对。";
-    return;
-  }
-  try {
-    const s = await api(`/api/v1/items/${el.dataset.id}/source`);
-    $("#srcHint").classList.add("hidden");
-    $("#srcBody").classList.remove("hidden");
-    const segKey = s.quote_seg_key || "";
-    const segNo = segKey.match(/(\d+)/);
-    $("#srcKey").textContent = segNo ? `第 ${Number(segNo[1])} 句` : "未定位";
-    $("#srcKey").title = segKey
-      ? `原文分句编号：${segKey}（逐字稿里的第 ${Number(segNo[1])} 句）`
-      : "未定位：这条没有对应的原文分句，请在「会议原文」里对照逐字稿核对";
-    const seg = s.segment_text || "";
-    const q = s.quote || "";
-    let html = esc(seg);
-    const at = q && seg.indexOf(q) >= 0 ? seg.indexOf(q) : -1;
-    if (at >= 0) {
-      html = esc(seg.slice(0, at)) + "<mark>" + esc(q) + "</mark>" + esc(seg.slice(at + q.length));
-    }
-    $("#srcText").innerHTML = html || esc(q);
-    const ctx = [];
-    if (s.context_before?.length) ctx.push("前文：" + esc(s.context_before.join(" ")));
-    if (s.context_after?.length) ctx.push("后文：" + esc(s.context_after.join(" ")));
-    $("#srcCtx").innerHTML = ctx.join("<br>");
-    const t = s.trace_status;
-    $("#srcStatus").innerHTML = `<span class="badge ${TRACE_CLS[t]}">${TRACE_TEXT[t]}</span>` +
-      (s.found_in_transcript ? ' <span class="muted">该句逐字出现在原文中</span>' : ' <span class="muted">原文中未逐字匹配，建议核对</span>');
-  } catch (e) {
-    $("#srcText").textContent = "取原文失败：" + e.message;
-  }
+  if (!target) return;
+  target.classList.add("flash");
+  target.scrollIntoView({ block: "center", behavior: "smooth" });
 }
 
 $("#btnSave").addEventListener("click", async () => {

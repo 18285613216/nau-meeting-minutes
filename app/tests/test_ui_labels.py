@@ -62,17 +62,16 @@ def test_summary_edit_by_double_click():
 
 
 def test_source_key_is_humanized():
-    """v0.7.2：原文出处右上角显示"第 N 句"，原始分句编号放在悬停提示里。"""
+    """v0.8.4：点条目后，原文栏右上角说清"已定位 / 未精确定位"。"""
     html = DETAIL.read_text(encoding="utf-8")
-    assert '`第 ${Number(segNo[1])} 句`' in html
-    assert "原文分句编号：" in html
+    assert "已定位" in html and "未精确定位" in html
+    assert "scrollIntoView" in html
 
 
 def test_manual_item_clears_source_key():
-    """v0.7.3：点人工条目时，右上角不能再留着上一条的"第 N 句"。"""
+    """v0.8.4：人工条目没有原文位置，右上角要明说，不能沿用上一条的状态。"""
     html = DETAIL.read_text(encoding="utf-8")
-    assert '$("#srcKey").textContent = "无原文";' in html
-    assert '$("#srcKey").textContent = "未定位";' in html
+    assert "人工添加，没有原文位置" in html
 
 
 def test_v08_index_has_delete_and_autofill():
@@ -82,7 +81,7 @@ def test_v08_index_has_delete_and_autofill():
     assert 'id="btnDel"' in index and "删除选中" in index and 'id="selBar"' in index
     assert 'id="fParticipants"' in index and "/api/v1/meetings/prefill" in index
     assert 'id="btnInfo"' in detail and "会议信息" in detail
-    assert 'id="fullText"' in detail and "会议原文" in detail
+    assert 'id="srcText"' in detail and "会议原文" in detail and "renderTranscript" in detail
     assert ".trans {" in (Path(__file__).parents[1] / "web/app.css").read_text(encoding="utf-8")
 
 

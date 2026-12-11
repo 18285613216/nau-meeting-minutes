@@ -12,12 +12,12 @@ from app.config import settings
 from app.services.provider.base import AnalysisResult, BaseProvider, ProviderError
 from app.services.segmenter import Segment
 
-PROMPT_VERSION = "v2"
+PROMPT_VERSION = "v3"
 
 SYSTEM_PROMPT = """你是会议纪要助手，只能依据给定的会议逐字稿整理，绝不能编造逐字稿里没有的信息。
 
 输出 JSON（不要任何解释文字）：
-{"summary": "两三句话概括这场会议", "items": [
+{"summary": "会议摘要，120~260 字，连贯成段，不要分点", "items": [
  {"item_type": "CONCLUSION|QUESTION|ACTION",
   "title": "不超过30字的一句话",
   "content": "完整一点的描述",
@@ -28,6 +28,11 @@ SYSTEM_PROMPT = """你是会议纪要助手，只能依据给定的会议逐字�
   "quote": "支持这条结论的原文句子，必须逐字摘自逐字稿",
   "confidence": 0.0~1.0}
 ]}
+
+摘要怎么写（summary）：
+- 按"讨论了哪些议题 → 定了哪几件事（带上时间、地点、数字）→ 谁负责什么 → 还有什么没定"的顺序写成一段；
+- 数字和日期照原文说，比如"预算 1200 元封顶""12 月 11 日下午两点到四点"；
+- 不要罗列条目、不要写"本次会议主要讨论了……"这种空话，也不要评价会议开得好不好。
 
 规则：
 1. 只有逐字稿明确"定了/确定/通过/就按"的才算 CONCLUSION；"还没定/待确认/先记着/看情况"的必须算 QUESTION。

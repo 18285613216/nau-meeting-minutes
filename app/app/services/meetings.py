@@ -35,7 +35,7 @@ from app.services.provider import get_provider
 from app.services.provider.base import ProviderError
 from app.services.dates import resolve_due_date
 from app.services.segmenter import content_hash, split_segments, speakers
-from app.services.trace import locate
+from app.services.trace import best_guess, locate
 
 
 def _now() -> datetime:
@@ -418,6 +418,20 @@ def analyze_meeting(db: Session, meeting_id: int, force: bool = False) -> dict:
         quote = (it.get("quote") or "").strip()
         loc = locate(quote, doc.content, seg_objs)
         trace_status = loc["trace_status"]
+        if trace_status == "UNVERIFIED":
+            # 找不到原句也要能跳过去：按字面重合度给个"最可能的位置"，
+            # 状态仍是 UNVERIFIED，前端用虚线框区分，不当成原文命中。
+            guess = best_guess(
+                doc.content, seg_objs, " ".join([quote, it.get("title") or "", it.get("content") or ""])
+            )
+            if guess["char_start"] >= 0:
+                loc = {
+                    "trace_status": "UNVERIFIED",
+                    "seg_key": guess["seg_key"],
+                    "char_start": guess["char_start"],
+                    "char_end": guess["char_end"],
+                }
+                quote = guess["snippet"] or quote
         trace_counts[trace_status] += 1
         db.add(
             MinutesItem(
