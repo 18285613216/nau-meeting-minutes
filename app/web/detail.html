@@ -431,9 +431,9 @@ $("#btnSave").addEventListener("click", async () => {
     toast("已保存");
   } catch (e) {
     alert("保存失败：" + e.message + "（内容还在，不会丢，可以重试）");
-    btn.textContent = "保存";
   } finally {
     btn.disabled = false;
+    btn.textContent = "保存";
   }
 });
 
@@ -618,9 +618,10 @@ async function delHistory(hid) {
 }
 
 $("#btnHistory").addEventListener("click", openHistory);
-$("#histClose").addEventListener("click", () => $("#histMask").classList.add("hidden"));
-$("#histMask").addEventListener("click", (e) => {
-  if (e.target.id === "histMask") $("#histMask").classList.add("hidden");
+// 弹窗 HTML 在脚本之后才解析，不能直接 bind，统一走事件委托
+document.addEventListener("click", (e) => {
+  if (e.target.id === "histClose") { $("#histMask").classList.add("hidden"); return; }
+  if (e.target.id === "histMask") { e.target.classList.add("hidden"); }
 });
 </script>
 
