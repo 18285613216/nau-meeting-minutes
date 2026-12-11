@@ -59,7 +59,16 @@ curl -F "file=@samples\meeting.mp3" "http://127.0.0.1:8000/api/v1/asr"
 
 ### 可选：接真实大模型
 
-复制 `app\.env.example` 为 `app\.env`，填三行：
+把 Key 粘进 `会议纪要助手Key.txt`（一行，只放 Key），然后在根目录运行：
+
+```bat
+app\.venv\Scripts\python scripts\set_llm_key.py --preset deepseek
+```
+
+`--preset` 可选 deepseek / siliconflow / dashscope / ark / zhipu，也可以 `--base-url … --model …` 自己填。
+脚本会写 `app\.env`、当场探测接口，失败会直接说卡在哪一步。
+
+或者手工复制 `app\.env.example` 为 `app\.env`，填三行：
 
 ```ini
 LLM_BASE_URL=https://your-provider/v1
@@ -146,6 +155,7 @@ http://127.0.0.1:8000/detail.html?id=1   # 整理结果 + 原文回跳
 | 模型下载卡住 | 必须设 `HF_ENDPOINT=https://hf-mirror.com`（huggingface.co 国内直连不通） |
 | 控制台中文乱码 | 用 `start.bat` 启动，或先 `chcp 65001` |
 | pip 安装很慢 | 加 `-i https://pypi.tuna.tsinghua.edu.cn/simple` |
+| 点导出没让我选位置 | 普通下载走的是浏览器默认下载夹（一般在「下载/Downloads」）。新版 Chrome/Edge 打开本项目时会弹「另存为」能自己选；用其他浏览器或旧版，可在浏览器设置里勾「下载前询问每个文件的保存位置」 |
 | 需要装 Node 吗？ | **提交物不需要**，启动只要 Python。本机装了 Node 26 只是为了跑 `reference\` 里的官方 Vue 前端做交互对照 |
 
 ---

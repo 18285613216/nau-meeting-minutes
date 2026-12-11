@@ -293,12 +293,54 @@ $("#btnSave").addEventListener("click", async () => {
   }
 });
 
-$("#btnExport").addEventListener("click", async () => {
+async function exportMinutes() {
   if (dirty && !confirm("有修改还没保存，导出的是上次保存的内容。先保存再导出？\n点“确定”继续导出，点“取消”先去保存。")) {
     return;
   }
-  window.location.href = `/api/v1/meetings/${id}/export`;
-});
+  const filename = `${(DATA?.meeting?.title || "会议纪要").replace(/[\\/:*?"<>|]/g, "_")}_会议纪要.md`;
+  const url = `/api/v1/meetings/${id}/export`;
+  // 优先走浏览器原生"另存为"：能自己选目录、改文件名
+  if (window.showSaveFilePicker) {
+    try {
+      const handle = await window.showSaveFilePicker({
+        suggestedName: filename,
+        types: [{ description: "Markdown 文件", accept: { "text/markdown": [".md"] } }],
+      });
+      const res = await fetch(url);
+      const writable = await handle.createWritable();
+      await writable.write(await res.blob());
+      await writable.close();
+      toast("已保存到你选的位置：" + handle.name);
+      return;
+    } catch (e) {
+      if (e && e.name === "AbortError") return;   // 用户按了取消，不报错
+      // 其他情况（如浏览器不支持/权限被拒）退回到普通下载
+    }
+  }
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  toast("已开始下载到浏览器默认下载文件夹（一般在「下载/Downloads」）。想每次自己选位置，可在浏览器设置里打开「下载前询问每个文件的保存位置」，或用 Edge/Chrome 新版会自动弹窗。");
+}
+
+function toast(msg) {
+  let el = $("#toast");
+  if (!el) {
+    el = document.createElement("div");
+    el.id = "toast";
+    el.style.cssText = "position:fixed;left:50%;bottom:28px;transform:translateX(-50%);max-width:min(680px,90vw);background:#1c2330;color:#fff;padding:10px 16px;border-radius:8px;font-size:13px;line-height:1.6;z-index:99;box-shadow:0 8px 24px rgba(0,0,0,.25)";
+    document.body.appendChild(el);
+  }
+  el.textContent = msg;
+  el.style.display = "block";
+  clearTimeout(el._t);
+  el._t = setTimeout(() => (el.style.display = "none"), 6000);
+}
+
+$("#btnExport").addEventListener("click", exportMinutes);
 
 $("#btnEditSummary").addEventListener("click", () => {
   const cur = DATA?.minutes?.summary || "";
