@@ -285,7 +285,8 @@ body.detail { overflow: hidden; }
 body.detail main.wrap { height: calc(100vh - 60px); display: flex; flex-direction: column; overflow: hidden; padding-bottom: 14px; }
 body.detail .grid-2 { flex: 1; min-height: 0; align-items: stretch; }
 body.detail .main-col { display: flex; flex-direction: column; min-height: 0; gap: 14px; }
-body.detail .main-col > .panel { margin: 0; flex: none; }
+body.detail .main-col > .panel { margin: 0; flex: none; margin-right: 16px; }  /* 与清单区右边界对齐（8px padding + 8px 滚动条） */
+body.detail .summary-box { max-height: 110px; overflow-y: scroll; }  /* 摘要框高度减半，内部滚动 */
 body.detail .items-scroll { flex: 1; min-height: 0; overflow-y: scroll; overflow-x: hidden;
   display: flex; flex-direction: column; gap: 14px; padding-right: 8px; padding-bottom: 6px; scrollbar-gutter: stable; }
 body.detail .items-scroll > .panel { margin: 0; }
