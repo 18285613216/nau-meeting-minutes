@@ -39,13 +39,13 @@
     <h3>新建会议</h3>
     <div class="form">
       <label>会议名称（可留空，自动按时间生成）</label>
-      <input id="fTitle" placeholder="例：AI 分享会筹备会议" />
+      <input id="fTitle" />
       <label>会议时间（原文怎么写都行）</label>
-      <input id="fDate" placeholder="例：2026-12-01 15:00" />
+      <input id="fDate" />
       <label>会议参会人（用顿号或逗号分隔；留空则按逐字稿自动识别）</label>
-      <input id="fParticipants" placeholder="例：陈晨、王悦、李航" />
+      <input id="fParticipants" />
       <label>会议逐字稿 <span class="red">*</span>（粘贴文字即可；名称、时间、参会人会在粘贴后自动填）</label>
-      <textarea id="fContent" placeholder="陈晨：人都到齐了，开始吧。&#10;王悦：先说时间吧，我这边 12 月 11 号下午有空。"></textarea>
+      <textarea id="fContent"></textarea>
       <div class="row" style="gap:8px;margin-top:8px;align-items:center;flex-wrap:wrap">
         <button type="button" class="btn ghost small" id="btnVoice">🎙 上传录音，自动转成文字</button>
         <span class="tiny muted" id="voiceState">支持 mp3 / wav / m4a，单个 ≤ 25MB</span>
