@@ -76,6 +76,20 @@
         </div>
         <div class="mtl" id="mtl"></div>
       </div>
+
+      <div class="card" style="margin-top:16px">
+        <div class="hd" style="flex-wrap:wrap;gap:8px">
+          <b>发展过程</b><span class="tiny muted">这件事怎么一步步推进 · 按会议日期从早到晚</span>
+          <div class="spacer"></div>
+          <div class="tabs" id="tltabs">
+            <button class="tab on" data-k="">全部</button>
+            <button class="tab" data-k="meeting">会议</button>
+            <button class="tab" data-k="suggestion">建议</button>
+            <button class="tab" data-k="task">任务</button>
+          </div>
+        </div>
+        <div class="tl" id="tl"><p class="tiny muted" style="padding:12px">加载中…</p></div>
+      </div>
     </section>
     <section id="empty" class="card" style="padding:28px;text-align:center;color:var(--muted)">左边选一个项目，或先新建一个</section>
   </div>
@@ -139,6 +153,7 @@ async function openProject(id) {
       </div>
       <a class="btn ghost small" href="/detail.html?id=${m.id}">查看 →</a>
     </div>`).join("") : '<p class="tiny muted" style="padding:12px 0">这个项目还没有会议</p>';
+  loadTimeline(id);
 }
 
 $("#padd").onclick = async () => {
@@ -148,6 +163,44 @@ $("#padd").onclick = async () => {
   $("#pname").value = "";
   await loadList(p.id);
 };
+
+let tlKind = "";
+if ($("#tltabs")) {
+  $("#tltabs").addEventListener("click", (ev) => {
+    const b = ev.target.closest("button[data-k]");
+    if (!b) return;
+    tlKind = b.dataset.k;
+    $("#tltabs").querySelectorAll("button").forEach((x) => x.classList.toggle("on", x === b));
+    loadTimeline(cur);
+  });
+}
+
+async function loadTimeline(id) {
+  const box = $("#tl");
+  if (!box) return;
+  try {
+    const d = await api(`/api/v1/projects/${id}/timeline${tlKind ? `?kinds=${tlKind}` : ""}`);
+    if (!d.items.length) {
+      box.innerHTML = '<p class="tiny muted" style="padding:12px">还没有过程记录：新建会议、整理、采纳建议后这里会自动出现</p>';
+      return;
+    }
+    let last = "";
+    box.innerHTML = d.items.map((it) => {
+      const day = it.date || "";
+      let head = "";
+      if (day && day !== last) { last = day; head = `<div class="tl-date">${day}</div>`; }
+      const href = it.type === "task" ? "/tasks.html" : (it.meeting_id ? `/detail.html?id=${it.meeting_id}` : "/projects.html");
+      const tag = it.type === "meeting" ? "会议" : it.type === "suggestion" ? "建议" : "任务";
+      return `${head}<a class="tl-item ${it.tone}" href="${href}" title="点开查看">
+        <span class="tl-dot"></span>
+        <div class="tl-main"><div class="tl-t">${esc(it.title)}</div>
+        ${it.detail ? `<div class="tl-d">${esc(it.detail)}</div>` : ""}</div>
+        <span class="tl-tag">${tag}</span></a>`;
+    }).join("");
+  } catch (e) {
+    box.innerHTML = `<p class="tiny" style="padding:12px;color:#b42318">${esc(e.message)}</p>`;
+  }
+}
 
 async function loadMoveOptions() {
   const d = await api("/api/v1/meetings");

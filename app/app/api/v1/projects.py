@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from app.db.base import get_db
 from app.envelope import ok
 from app.services import projects as svc
+from app.services import timeline as tl_svc
 
 router = APIRouter(tags=["projects"])
 
@@ -67,3 +68,9 @@ def project_meetings(project_id: int, db: Session = Depends(get_db)):
 @router.post("/projects/backfill", summary="把没归属的会议挂到默认项目（迁移用）")
 def backfill(db: Session = Depends(get_db)):
     return ok({"attached": svc.backfill(db)}, message="已补齐归属")
+
+
+@router.get("/projects/{project_id}/timeline", summary="项目发展过程（会议/建议/任务变更按时间）")
+def project_timeline(project_id: int, kinds: str = "", db: Session = Depends(get_db)):
+    use = [k.strip() for k in kinds.split(",") if k.strip()]
+    return ok(tl_svc.project_timeline(db, project_id, use or None))

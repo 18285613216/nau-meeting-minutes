@@ -186,23 +186,25 @@ def update_task(db: Session, task_id: int, payload: dict) -> dict:
     return task_dict(task)
 
 
+def event_summary(e: TaskEvent) -> str:
+    """把 from/to 拼成一句人话，前端和项目时间线都不用自己解释 JSON。"""
+    old_s = (e.from_values or {}).get("status")
+    new_s = (e.to_values or {}).get("status")
+    if e.event_type == "CREATED":
+        owner = (e.to_values or {}).get("owner_name") or "未指定"
+        return f"新建任务，负责人 {owner}"
+    if e.event_type == "STATUS_CHANGED" and new_s:
+        return f"{STATUS_LABEL.get(old_s, old_s or '—')} → {STATUS_LABEL.get(new_s, new_s)}"
+    changed = [k for k in (e.to_values or {}) if k != "status"]
+    if changed:
+        return "更新了 " + "、".join({"owner_name": "负责人", "due_date": "截止时间", "title": "标题"}.get(k, k) for k in changed)
+    return e.note or ""
+
+
 def events(db: Session, task_id: int) -> list[dict]:
     get_task(db, task_id)
     rows = db.scalars(select(TaskEvent).where(TaskEvent.task_id == task_id)
                       .order_by(TaskEvent.id.desc())).all()
-    def summary_of(e: TaskEvent) -> str:
-        """把 from/to 拼成一句人话，前端不用自己解释 JSON。"""
-        old_s = (e.from_values or {}).get("status")
-        new_s = (e.to_values or {}).get("status")
-        if e.event_type == "CREATED":
-            owner = (e.to_values or {}).get("owner_name") or "未指定"
-            return f"由会议同步生成，负责人 {owner}"
-        if e.event_type == "STATUS_CHANGED" and new_s:
-            return f"{STATUS_LABEL.get(old_s, old_s or '—')} → {STATUS_LABEL.get(new_s, new_s)}"
-        changed = [k for k in (e.to_values or {}) if k != "status"]
-        if changed:
-            return "更新了 " + "、".join({"owner_name": "负责人", "due_date": "截止时间", "title": "标题"}.get(k, k) for k in changed)
-        return e.note or ""
 
     return [{
         "id": e.id,
@@ -210,6 +212,6 @@ def events(db: Session, task_id: int) -> list[dict]:
         "from": e.from_values,
         "to": e.to_values,
         "note": e.note,
-        "summary": summary_of(e),
+        "summary": event_summary(e),
         "created_at": e.created_at.isoformat() if e.created_at else None,
     } for e in rows]
