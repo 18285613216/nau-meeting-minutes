@@ -65,6 +65,8 @@ def main():
     shutil.rmtree(FRAMES, ignore_errors=True)
     FRAMES.mkdir(parents=True, exist_ok=True)
     rec = Recorder()
+    _pump0 = rec.pump
+    rec.pump = lambda s, *a, **k: _pump0(s * 1.35, *a, **k)   # 整体放慢 35%，成片约 4:20
     _cap, _js, _go = rec.cap, rec.js, rec.go
     rec.cap = lambda t, *a, **k: (print("CAP", t[:20], flush=True), _cap(t, *a, **k))[1]
     rec.js = lambda e, *a, **k: (print("JS ", e[:70], flush=True), _js(e, *a, **k))[1]
