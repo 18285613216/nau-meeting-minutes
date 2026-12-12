@@ -186,7 +186,8 @@ def delete_meeting(db: Session, meeting_id: int) -> dict:
     audio_files = [
         Path(p) for p in db.scalars(select(MeetingAudio.stored_path).where(MeetingAudio.meeting_id == meeting_id)).all() if p
     ]
-    for model in (MinutesItem, Minutes, MeetingAnalysis, MeetingSegment, MeetingTranscript, MeetingDocument, MeetingAudio, TaskSuggestion, ProjectMeeting):
+    # 顺序要紧：task_suggestion 引用了 analysis_id，必须先删；否则外键报错
+    for model in (TaskSuggestion, MinutesItem, Minutes, MeetingAnalysis, MeetingSegment, MeetingTranscript, MeetingDocument, MeetingAudio, ProjectMeeting):
         db.execute(sa_delete(model).where(model.meeting_id == meeting_id))
     db.execute(
         sa_update(Task)

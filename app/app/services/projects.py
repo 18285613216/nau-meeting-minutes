@@ -10,7 +10,7 @@ from __future__ import annotations
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
-from app.db.models import (Meeting, MeetingAnalysis, MinutesItem, Project, ProjectMeeting,
+from app.db.models import (Meeting, MeetingAnalysis, Minutes, MinutesItem, Project, ProjectMeeting,
                            Task, TaskSuggestion)
 from app.errors import ApiError, NotFound
 
@@ -94,13 +94,26 @@ def backfill(db: Session) -> int:
     return count
 
 
+def _latest_minutes_ids(db: Session, meeting_ids: list[int]) -> list[int]:
+    """每场会只取最新一版纪要，否则历次分析的条目会被重复相加。"""
+    if not meeting_ids:
+        return []
+    rows = db.execute(
+        select(Minutes.meeting_id, func.max(Minutes.id))
+        .where(Minutes.meeting_id.in_(meeting_ids))
+        .group_by(Minutes.meeting_id)
+    ).all()
+    return [r[1] for r in rows]
+
+
 def _counts(db: Session, meeting_ids: list[int]) -> dict:
     """按项目里所有会议统计结论/待确认/行动项条数。"""
     if not meeting_ids:
         return {"conclusion": 0, "question": 0, "action": 0}
     rows = db.execute(
         select(MinutesItem.item_type, func.count())
-        .where(MinutesItem.meeting_id.in_(meeting_ids), MinutesItem.item_type.in_(["CONCLUSION", "QUESTION", "ACTION"]))
+        .where(MinutesItem.minutes_id.in_(_latest_minutes_ids(db, meeting_ids)),
+               MinutesItem.item_type.in_(["CONCLUSION", "QUESTION", "ACTION"]))
         .group_by(MinutesItem.item_type)
     ).all()
     got = {k: v for k, v in rows}
