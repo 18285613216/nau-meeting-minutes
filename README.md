@@ -174,10 +174,10 @@ D:\NAU-AI-Camp\
 │   ├── web\index.html   会议列表页（原生 JS，无需 Node）
 │   ├── web\detail.html  整理结果 + 原文回跳页
 │   ├── scripts\          seed_demo.py（一键造演示数据）、probe_llm.py
-│   ├── tests\            12 条自动化测试
+│   ├── tests\            91 条自动化测试
 │   ├── data\             SQLite 临时库（测试用，不提交）
 │   ├── run.py / start.bat / requirements*.txt / .env.example
-├── docs\                00–07 设计与验收文档
+├── docs\                00–12 设计、验收、演示与交付文档
 ├── samples\             会议逐字稿样例（含一段真实录音的转写）
 ├── scripts\             环境体检、模型探测
 ├── evidence\            Step 0 证据、测试记录
@@ -214,11 +214,11 @@ D:\NAU-AI-Camp\
 ### 现在就能试的三步
 
 ```bash
-# 1. 造演示数据（建一个项目 + 导入两场会议 + 自动整理）
-.venv\Scripts\python scripts\seed_demo.py
+# 1. 造演示数据（建一个项目 + 导入三场会议 + 自动整理；首次运行前先 start.bat 建好 venv）
+app\.venv\Scripts\python scripts\seed_demo.py
 
 # 2. 启动
-start.bat      # 或 .venv\Scripts\python -m uvicorn app.main:app --port 8000
+start.bat      # 或 app\.venv\Scripts\python app\run.py --port 8000
 
 # 3. 打开
 http://127.0.0.1:8000/            # 会议列表
