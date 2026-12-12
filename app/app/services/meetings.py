@@ -707,10 +707,14 @@ def list_meetings(db: Session, q: str = "", limit: int = 20, offset: int = 0) ->
             .order_by(MeetingAnalysis.id.desc())
         )
         counts = {"CONCLUSION": 0, "QUESTION": 0, "ACTION": 0}
-        if analysis and analysis.status == "DONE":
+        # 只数「最新一版纪要」的条目：按 meeting_id 数会把历次分析的条目加在一起
+        latest = db.scalar(
+            select(Minutes).where(Minutes.meeting_id == m.id).order_by(Minutes.id.desc())
+        )
+        if analysis and analysis.status == "DONE" and latest is not None:
             for item_type, n in db.execute(
                 select(MinutesItem.item_type, func.count())
-                .where(MinutesItem.meeting_id == m.id)
+                .where(MinutesItem.minutes_id == latest.id)
                 .group_by(MinutesItem.item_type)
             ):
                 counts[item_type] = n

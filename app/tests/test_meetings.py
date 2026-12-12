@@ -203,3 +203,16 @@ def test_edit_unknown_item_404():
     with _client() as c:
         r = c.patch("/api/v1/items/99999", json={"title": "x"})
         assert r.status_code == 404 and r.json()["code"] == "NOT_FOUND"
+
+def test_list_counts_only_latest_analysis():
+    """列表 counts 只能数最新一版纪要，不能把历次分析条目相加。"""
+    content = "陈晨：活动定在 12 月 11 日下午两点。\n王悦：海报周四前发。\n赵宁：场地还没定。"
+    with _client() as c:
+        m = c.post("/api/v1/meetings", json={"title": "计数回归", "content": content}).json()["data"]
+        c.post(f"/api/v1/meetings/{m['id']}/analyze", json={})
+        c.post(f"/api/v1/meetings/{m['id']}/analyze?force=true", json={})
+        detail = c.get(f"/api/v1/meetings/{m['id']}").json()["data"]
+        listed = [x for x in c.get("/api/v1/meetings").json()["data"]["items"] if x["id"] == m["id"]][0]
+    assert listed["counts"]["CONCLUSION"] == len(detail["items"]["conclusions"])
+    assert listed["counts"]["QUESTION"] == len(detail["items"]["questions"])
+    assert listed["counts"]["ACTION"] == len(detail["items"]["actions"])
