@@ -230,9 +230,8 @@ def main():
         rec.js("document.querySelectorAll('#itemsScroll .mt-item')[0].click()")
         rec.cap("⑤ 点条目 → 右侧原文定位并高亮；匹配不上会标「需人工核对」")
         rec.pump(3.2)
-        rec.js("document.querySelector('#btnSave').click()")
-        rec.cap("⑥ 保存只弹提示；刷新、重启都不丢")
-        rec.pump(2.2)
+        rec.cap("⑥ 保存只弹提示、不打断；刷新、重启都不丢（这里不点，避免改动演示数据）")
+        rec.pump(2.6)
 
         # 4.5) 多材料问答
         rec.go("http://127.0.0.1:8000/detail.html?id=13", 2.6)
