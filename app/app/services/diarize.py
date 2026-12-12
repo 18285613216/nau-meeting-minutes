@@ -411,3 +411,44 @@ def format_numbered(segments: list[dict]) -> str:
     if buf:
         lines.append(f"{cur}：{''.join(buf)}")
     return "\n".join(lines)
+
+def merge_turns(segments: list[dict], max_gap: float = 1.2) -> list[dict]:
+    """同一发言人连续的分段并成一句，避免逐字稿被切成一行行短句。"""
+    out: list[dict] = []
+    for s in segments:
+        text = (s.get("text") or "").strip()
+        if not text:
+            continue
+        cur = dict(s)
+        cur["text"] = text
+        if out and out[-1].get("speaker") == cur.get("speaker") and cur.get("start", 0) - out[-1].get("end", 0) <= max_gap:
+            out[-1]["text"] = out[-1]["text"].rstrip("，,。.") + "，" + text
+            out[-1]["end"] = cur.get("end", out[-1].get("end"))
+        else:
+            out.append(cur)
+    return out
+
+def smooth_short_turns(segments: list[dict], min_dur: float = 1.6) -> list[dict]:
+    """短句夹在两个同说话人之间时，多半是切句错位，改回邻居的编号。
+
+    whisper 的分段不等于说话轮次：一句"公司已经批准"常被切成独立分段，
+    MFCC 一抖就判成另一个人。这类短段只做"就近归并"，不改长段。
+    """
+    segs = [dict(x) for x in segments]
+    changed = True
+    rounds = 0
+    while changed and rounds < 3:
+        changed = False
+        rounds += 1
+        for i in range(1, len(segs) - 1):
+            cur = segs[i]
+            dur = float(cur.get("end", 0)) - float(cur.get("start", 0))
+            if dur >= min_dur:
+                continue
+            prev_spk = segs[i - 1].get("speaker")
+            next_spk = segs[i + 1].get("speaker")
+            if prev_spk == next_spk and cur.get("speaker") != prev_spk:
+                cur["speaker"] = prev_spk
+                changed = True
+    return segs
+

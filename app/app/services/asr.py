@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import os
 import threading
+import re
 import time
 from pathlib import Path
 
@@ -68,6 +69,18 @@ def warmup() -> tuple[bool, str]:
         return False, str(exc)
 
 
+_DUP_RE = re.compile(r"(.{8,40}?)\1")
+
+
+def _dedupe(text: str) -> str:
+    """干掉 whisper 偶发的"同一句连说两遍"（VAD 边界常见）。"""
+    prev = None
+    while prev != text:
+        prev = text
+        text = _DUP_RE.sub(r"\1", text)
+    return text
+
+
 def transcribe(path: Path, language: str | None = "zh", speakers: int | None = None) -> dict:
     """转写整段音频。返回纯文本、分段、耗时——分段是后面做"按段溯源"的基础。"""
     model = _get_model()
@@ -79,9 +92,13 @@ def transcribe(path: Path, language: str | None = "zh", speakers: int | None = N
             beam_size=5,
             vad_filter=True,
             vad_parameters={"min_silence_duration_ms": 400},
+            # 中文会议场景：让模型带标点，读起来才像纪要而不是一堵字
+            initial_prompt="以下是中文会议记录，请加标点。",
+            # 不让上一段文本影响下一段，避免同句反复出现
+            condition_on_previous_text=False,
         )
         items = [
-            {"start": round(s.start, 2), "end": round(s.end, 2), "text": s.text.strip()}
+            {"start": round(s.start, 2), "end": round(s.end, 2), "text": _dedupe(s.text.strip())}
             for s in segments
             if s.text.strip()
         ]
@@ -90,17 +107,11 @@ def transcribe(path: Path, language: str | None = "zh", speakers: int | None = N
     # 说话人编号（失败自动退化成单人，不影响出稿）
     from app.services import diarize
 
-    units = items
-    try:
-        chunks = diarize.speech_chunks(diarize.load_pcm(path))
-        if len(chunks) >= 2:
-            merged = diarize.utterances_from_segments(items, chunks)
-            if len(merged) >= 2:
-                units = merged
-    except Exception:  # noqa: BLE001 - 切句失败就用 whisper 原分段
-        units = items
-    result = diarize.assign_speakers(units, path, k_hint=speakers)
-    items = result["segments"]
+    # 直接用 whisper 分段判断说话人：不要按语音块重拼文本，
+    # 块之间有重叠，重拼会把上一块的话复制到下一块（真实踩过：整段翻倍）。
+    result = diarize.assign_speakers(items, path, k_hint=speakers)
+    smoothed = diarize.smooth_short_turns(result["segments"])
+    items = [{**i, "text": _dedupe(i["text"])} for i in diarize.merge_turns(smoothed)]
     numbered = diarize.format_numbered(items)
     plain = "".join(i["text"] for i in items)
     cost_ms = int((time.perf_counter() - t0) * 1000)
