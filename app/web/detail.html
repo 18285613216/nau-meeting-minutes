@@ -318,12 +318,39 @@ async function loadSuggestions(d) {
       return `<div class="sug">
         <div class="sug-head"><span class="sug-tag ${cls[x.action_label] || ""}">${esc(x.action_label)}</span>${head}</div>
         <div class="sug-quote">依据：“${esc(x.quote || "")}”</div>
-        <div class="tiny muted">${esc(x.rationale || "")}</div>
+        <div class="sug-foot">
+          <span class="tiny muted">${esc(x.rationale || "")}</span>
+          <span class="spacer"></span>
+          <button class="btn small" data-accept="${x.id}">采纳</button>
+          <button class="btn ghost small" data-reject="${x.id}">忽略</button>
+        </div>
       </div>`;
     }).join("");
+    list.querySelectorAll("[data-accept]").forEach((b) => b.addEventListener("click", () => decideSug(b.dataset.accept, "accept", b)));
+    list.querySelectorAll("[data-reject]").forEach((b) => b.addEventListener("click", () => decideSug(b.dataset.reject, "reject", b)));
     box.classList.remove("hidden");
   } catch (e) {
     console.warn("加载跨会议建议失败", e);
+  }
+}
+
+async function decideSug(id, kind, btn) {
+  const label = kind === "accept" ? "采纳" : "忽略";
+  if (!confirm(`确定${label}这条建议吗？`)) return;
+  const old = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = "处理中…";
+  try {
+    await api(`/api/v1/suggestions/${id}/${kind}`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ note: "" }),
+    });
+    toast(kind === "accept" ? "已采纳，任务已更新" : "已忽略，任务未改动");
+    await reload();
+  } catch (e) {
+    toast(`操作失败：${e.message || e}`);
+    btn.disabled = false;
+    btn.textContent = old;
   }
 }
 

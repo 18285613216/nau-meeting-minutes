@@ -135,6 +135,7 @@ async function showEvents(id) {
         <b>${LABEL_E[e.event_type] || e.event_type}</b>
         <span class="when">${esc(fmtTime(e.created_at))}</span>
         <div class="meta">${esc(e.summary || "")}</div>
+        ${e.note ? `<div class="meta" style="color:#94a3b8">${esc(e.note)}</div>` : ""}
       </div>`).join("")
     : `<p class="muted">没有记录</p>`;
   $("#evtMask").classList.remove("hidden");

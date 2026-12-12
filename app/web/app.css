@@ -320,3 +320,9 @@ body.detail .top .logo { white-space: nowrap; }
 .sug-tag.todo { background: #eef0f4; color: #5b6472; }
 .sug-quote { margin: 6px 0 3px; font-size: 13px; color: #3f4653; background: #f7f5ee; border-radius: 8px; padding: 6px 9px; }
 
+/* v1.8.0：建议卡片上的采纳/忽略 */
+.sug .sug-head { align-items: center; gap: 8px; }
+.sug .sug-foot { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
+.sug .sug-foot .spacer { flex: 1; }
+.sug .btn.small { padding: 3px 10px; font-size: 12px; }
+

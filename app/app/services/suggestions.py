@@ -19,7 +19,10 @@ import re
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.db.models import Meeting, ProjectMeeting, Task, TaskSuggestion
+from app.db.models import (Meeting, ProjectMeeting, Task, TaskEvent,
+                           TaskSuggestion)
+from app.errors import ApiError
+from app.services import tasks as task_svc
 
 # 这些话出现，通常意味着"这件事有结果了"
 import re
@@ -220,6 +223,7 @@ def generate(db: Session, meeting_id: int, analysis_id: int, items: list[dict]) 
             quote_char_end=int(it.get("quote_char_end") or -1),
             rationale=d["rationale"][:500],
             confidence=float(it.get("confidence") or 0.7),
+            applied_task_id=(task.id if task is not None else None),
         ))
         created += 1
     if created:
@@ -279,3 +283,99 @@ def list_for_project(db: Session, project_id: int) -> dict:
     tasks = {t.id: t for t in db.scalars(select(Task)).all()}
     items = [to_dict(db, r, tasks) for r in rows]
     return {"items": items, "pending": sum(1 for r in rows if r.decision == "PENDING")}
+
+
+# ------------------------------------------------------------------ S3：采纳 / 忽略
+def _get(db: Session, suggestion_id: int) -> TaskSuggestion:
+    row = db.get(TaskSuggestion, suggestion_id)
+    if row is None:
+        raise ApiError("SUGGESTION_NOT_FOUND", "建议不存在", 404)
+    return row
+
+
+def _next_code(db: Session, project_id: int) -> str:
+    codes = db.scalars(select(Task.code).where(Task.project_id == project_id)).all()
+    nums = [int(c[2:]) for c in codes if c and c.startswith("T-") and c[2:].isdigit()]
+    return f"T-{(max(nums) if nums else 0) + 1:03d}"
+
+
+def _close_siblings(db: Session, row: TaskSuggestion) -> None:
+    """同一个任务还有别的待确认建议时一并关掉，避免用户重复点。"""
+    if not row.applied_task_id:
+        return
+    for other in db.scalars(select(TaskSuggestion).where(
+            TaskSuggestion.applied_task_id == row.applied_task_id,
+            TaskSuggestion.id != row.id,
+            TaskSuggestion.decision == "PENDING")).all():
+        other.decision = "REJECTED"
+        other.confirmation_type = "AUTO"
+
+
+def accept(db: Session, suggestion_id: int, note: str = "") -> dict:
+    """采纳建议：这里才真正写任务表，并留一条 task_event。"""
+    row = _get(db, suggestion_id)
+    if row.decision != "PENDING":
+        raise ApiError("SUGGESTION_NOT_PENDING", f"这条建议已经处理过了（{row.decision}）", 400)
+
+    action = _action_of(row)
+    task: Task | None = None
+
+    if action == "CREATE":
+        pid = row.project_id or task_svc.project_of(db, row.meeting_id)
+        task = Task(
+            project_id=pid,
+            code=_next_code(db, pid),
+            title=(row.proposed_title or "")[:300],
+            content=(row.proposed_content or row.proposed_title or "")[:2000],
+            owner_name=row.proposed_owner_name,
+            due_date=row.proposed_due_date,
+            status="TODO",
+            confirmation_type="MANUAL",
+            source_meeting_id=row.meeting_id,
+            last_meeting_id=row.meeting_id,
+            quote=row.quote,
+        )
+        db.add(task)
+        db.flush()
+        db.add(TaskEvent(task_id=task.id, event_type="CREATED", confirmation_type="MANUAL",
+                         from_values={}, to_values={"title": task.title, "owner_name": task.owner_name},
+                         note=f"采纳跨会议建议 #{row.id}" + (f"：{note}" if note else ""),
+                         quote=row.quote))
+    else:
+        if not row.applied_task_id:
+            raise ApiError("SUGGESTION_TASK_MISSING", "这条建议没有关联任务，无法采纳", 400)
+        payload: dict = {"note": f"采纳跨会议建议 #{row.id}" + (f"：{note}" if note else "")}
+        if action == "COMPLETE":
+            payload["status"] = "DONE"
+        elif action == "CANCEL":
+            payload["status"] = "CANCELLED"
+        else:
+            if row.proposed_owner_name:
+                payload["owner_name"] = row.proposed_owner_name
+            if row.proposed_due_date:
+                payload["due_date"] = row.proposed_due_date
+        task_svc.update_task(db, row.applied_task_id, payload)
+        task = db.get(Task, row.applied_task_id)
+
+    row.decision = "ACCEPTED"
+    row.confirmation_type = "MANUAL"
+    if task is not None:
+        row.applied_task_id = task.id
+    _close_siblings(db, row)
+    db.commit()
+    db.refresh(row)
+    return to_dict(db, row)
+
+
+def reject(db: Session, suggestion_id: int, note: str = "") -> dict:
+    """忽略建议：只标记 REJECTED，任务表一个字不动。"""
+    row = _get(db, suggestion_id)
+    if row.decision != "PENDING":
+        raise ApiError("SUGGESTION_NOT_PENDING", f"这条建议已经处理过了（{row.decision}）", 400)
+    row.decision = "REJECTED"
+    row.confirmation_type = "MANUAL"
+    if note:
+        row.rationale = (row.rationale or "")[:400] + f"（忽略原因：{note[:80]}）"
+    db.commit()
+    db.refresh(row)
+    return to_dict(db, row)
