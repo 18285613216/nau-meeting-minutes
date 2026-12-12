@@ -484,6 +484,26 @@ def analyze_meeting(db: Session, meeting_id: int, force: bool = False) -> dict:
     analysis.facts = facts
     db.commit()
     db.refresh(analysis)
+
+    # S2：生成跨会议任务差异建议（只写 task_suggestion，PENDING，不动任务）
+    try:
+        from app.services import suggestions as suggestion_svc
+        rows = db.scalars(select(MinutesItem).where(MinutesItem.minutes_id == minutes.id).order_by(MinutesItem.id))
+        payload = [
+            {
+                "item_type": r.item_type, "title": r.title, "content": r.content,
+                "owner_name": r.owner_name, "owner_status": r.owner_status,
+                "due_date": r.due_date, "quote": r.quote, "quote_seg_key": r.quote_seg_key,
+                "quote_char_start": r.quote_char_start, "quote_char_end": r.quote_char_end,
+                "confidence": r.confidence,
+            }
+            for r in rows.all()
+        ]
+        suggestion_svc.generate(db, meeting_id, analysis.id, payload)
+    except Exception as exc:  # 建议生成失败不能影响"整理"本身
+        import logging
+        logging.getLogger(__name__).warning("生成跨会议建议失败：%s", exc)
+
     return _build_result(db, meeting, analysis)
 
 

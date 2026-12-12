@@ -310,3 +310,13 @@ body.detail .top .wrap { gap: 8px; }
 body.detail .top .btn { padding: 6px 10px; font-size: 13px; white-space: nowrap; }
 body.detail .top .logo { white-space: nowrap; }
 
+/* 跨会议建议卡片（v1.7.0） */
+.sug { padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; margin-bottom: 8px; background: #fffdf7; }
+.sug-head { font-size: 14px; line-height: 1.6; }
+.sug-tag { display: inline-block; font-size: 12px; padding: 1px 8px; border-radius: 999px; margin-right: 8px; }
+.sug-tag.done { background: #e8f6ee; color: #177245; }
+.sug-tag.new { background: #e9f0ff; color: #1d4ed8; }
+.sug-tag.warn { background: #fdecea; color: #b42318; }
+.sug-tag.todo { background: #eef0f4; color: #5b6472; }
+.sug-quote { margin: 6px 0 3px; font-size: 13px; color: #3f4653; background: #f7f5ee; border-radius: 8px; padding: 6px 9px; }
+

@@ -41,9 +41,11 @@ def attach(db: Session, project_id: int, meeting_id: int, seq: int | None = None
                 row.seq = seq
                 db.commit()
             return row
-        # 换项目：先摘出来再按新项目排
+        # 换项目：先摘出来再按新项目排；旧项目空出来的号要拍平
+        old_pid = row.project_id
         db.delete(row)
         db.flush()
+        renumber(db, old_pid)
 
     if not seq:
         seq = (db.scalar(select(func.max(ProjectMeeting.seq)).where(ProjectMeeting.project_id == project_id)) or 0) + 1

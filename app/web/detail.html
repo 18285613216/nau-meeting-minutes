@@ -74,6 +74,14 @@
       </section>
 
       <div class="items-scroll" id="itemsScroll">
+      <section class="panel hidden" id="sugPanel">
+        <div class="panel-head">
+          <h3>跨会议建议 <span class="n" id="nSug"></span></h3>
+          <span class="tiny muted">只是建议，确认后才写进任务</span>
+        </div>
+        <div id="sugList" class="panel-body"></div>
+      </section>
+
       <section class="panel">
         <div class="panel-head">
           <h3>已确定结论 <span class="n" id="nC"></span></h3>
@@ -287,8 +295,36 @@ function render(d) {
   setDirty(Boolean(d.minutes?.dirty));
   bindItems();
   renderTranscript(d);
+  loadSuggestions(d);
   loadTranscripts();
   loadAudio();
+}
+
+async function loadSuggestions(d) {
+  const box = document.getElementById("sugPanel");
+  const list = document.getElementById("sugList");
+  box.classList.add("hidden");
+  list.innerHTML = "";
+  try {
+    const r = await api(`/api/v1/meetings/${d.meeting.id}/suggestions`);
+    const pending = ((r && r.items) || []).filter((x) => x.decision === "PENDING");
+    if (!pending.length) return;
+    document.getElementById("nSug").textContent = `${pending.length} 条待确认`;
+    const cls = { "完成": "done", "取消": "warn", "新增": "new", "更新": "todo" };
+    list.innerHTML = pending.map((x) => {
+      const head = x.action === "CREATE"
+        ? `建议新增任务：<b>${esc(x.title)}</b>`
+        : `建议把 <b>${esc(x.title)}</b> 标为「${esc(x.action_label)}」`;
+      return `<div class="sug">
+        <div class="sug-head"><span class="sug-tag ${cls[x.action_label] || ""}">${esc(x.action_label)}</span>${head}</div>
+        <div class="sug-quote">依据：“${esc(x.quote || "")}”</div>
+        <div class="tiny muted">${esc(x.rationale || "")}</div>
+      </div>`;
+    }).join("");
+    box.classList.remove("hidden");
+  } catch (e) {
+    console.warn("加载跨会议建议失败", e);
+  }
 }
 
 function renderTranscript(d) {

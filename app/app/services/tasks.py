@@ -11,7 +11,7 @@ from sqlalchemy import case, func, select
 from sqlalchemy.orm import Session
 
 from app.db.models import (Meeting, Minutes, MinutesItem, Project, ProjectMeeting,
-                           Task, TaskEvent)
+                           Task, TaskEvent, TaskSuggestion)
 from app.errors import ApiError
 
 STATUSES = ("TODO", "DOING", "DONE", "CANCELLED")
@@ -83,6 +83,20 @@ def sync_tasks(db: Session, meeting_id: int) -> int:
         db.add(TaskEvent(task_id=task.id, event_type="CREATED", confirmation_type="AUTO",
                          from_values={}, to_values={"title": task.title, "owner_name": task.owner_name},
                          note="由会议行动项同步生成", quote=task.quote))
+        # 这场会分析时给这条行动项出过"新增"建议：任务已经自动建了，建议归档为"自动采纳"
+        def _flat(x: str) -> str:
+            return "".join(ch for ch in (x or "") if ch.isalnum())
+
+        for sug in db.scalars(select(TaskSuggestion).where(
+                TaskSuggestion.meeting_id == meeting_id,
+                TaskSuggestion.kind == "NEW",
+                TaskSuggestion.decision == "PENDING")).all():
+            a, b = _flat(sug.proposed_title), _flat(task.title)
+            if not a or not b or not (a == b or a in b or b in a):
+                continue
+            sug.decision = "ACCEPTED"
+            sug.confirmation_type = "AUTO"
+            sug.applied_task_id = task.id
         created += 1
     db.commit()
     return created
