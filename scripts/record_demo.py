@@ -160,7 +160,7 @@ def build_video(rec: Recorder):
     fps = 10
     for i, (path, ts) in enumerate(rec.frames):
         nxt = rec.frames[i + 1][1] if i + 1 < len(rec.frames) else ts + 0.4
-        dur = max(1.0 / fps, min(2.0, nxt - ts))
+        dur = max(1.0 / fps, min(20.0, nxt - ts))  # 静止画面只来一帧，用真实间隔补时长
         lines.append(f"file '{path.as_posix()}'")
         lines.append(f"duration {dur:.3f}")
     lines.append(f"file '{rec.frames[-1][0].as_posix()}'")

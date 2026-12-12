@@ -346,3 +346,7 @@ body.detail .top .logo { white-space: nowrap; }
 .tl-d { font-size: 12px; color: var(--muted); margin-top: 2px; }
 .tl-tag { font-size: 11px; color: #94a3b8; border: 1px solid var(--line); border-radius: 999px; padding: 1px 8px; flex: none; }
 
+/* 弹窗在 800px 高的窗口里会被裁掉底部按钮，改成卡片内部滚动 */
+.modal-card { max-height: 92vh; overflow-y: auto; }
+/* 首页新建会议弹窗用的是 .mask > .card，同样限制高度，避免小窗口下按钮被裁掉 */
+.mask .card { max-height: 92vh; overflow-y: auto; }
